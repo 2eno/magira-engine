@@ -26,3 +26,4 @@ mono_crash.*.json
 
 # Python
 __pycache__/
+graphify-out/
