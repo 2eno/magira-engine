@@ -162,6 +162,31 @@ class TestLeakCheck(Basis):
         self.assertNotIn("quarzfeld", (out + err).lower())
         self.assertNotIn("wackelstein", (out + err).lower())
 
+    def test_svg_und_import_werden_geprueft_uid_nicht(self):
+        self.datei("art/icon.svg", "<svg><title>Zorbo</title></svg>\n")
+        self.datei("art/icon.png.import", "source_file=\"res://Zorbo.png\"\n")
+        self.datei("art/a.gd.uid", "uid://Zorbo\n")
+        code, out, _ = self.check("--names", self.namen)
+        self.assertIn("art/icon.svg:1", out.splitlines())
+        self.assertIn("art/icon.png.import:1", out.splitlines())
+        self.assertNotIn("art/a.gd.uid:1", out.splitlines())
+
+    def test_datei_ueber_5_mb_blockweise(self):
+        zeile = "lorem ipsum dolor sit amet\n"
+        n = (6 * 1024 * 1024) // len(zeile)
+        inhalt = zeile * 10 + "Brunhilde\nQuarzfeld\n" + zeile * n + "Zorbo\n" + zeile * 5
+        self.datei("data/gross.txt", inhalt)
+        self.assertGreater(os.path.getsize(os.path.join(self.root, "data/gross.txt")), 5 * 1024 * 1024)
+        code, out, _ = self.check("--names", self.namen)
+        zeilen = out.splitlines()
+        self.assertIn("data/gross.txt:11", zeilen)           # Wortfolge ueber Zeilenumbruch
+        self.assertIn("data/gross.txt:%d" % (10 + 2 + n + 1), zeilen)  # Treffer am Ende, absolute Zeile
+
+    def test_grosse_binaerdatei_wird_uebersprungen(self):
+        self.datei("data/gross.txt", b"Zorbo\0" + b"x" * (6 * 1024 * 1024), binaer=True)
+        code, out, _ = self.check("--names", self.namen)
+        self.assertNotIn("data/gross.txt", out)
+
     def test_hashes_gleiches_ergebnis(self):
         starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
         code, out, _ = self.check("--hashes", self.hashes, "--salt", self.salt)
