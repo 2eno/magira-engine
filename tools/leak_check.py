@@ -26,7 +26,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from leak_common import hash_name, kandidaten, lies_hashes, lies_liste, lies_salt  # noqa: E402
 
-ENDUNGEN = {".gd", ".cs", ".md", ".json", ".tres", ".tscn", ".cfg", ".txt", ".py", ".yml", ".yaml"}
+# .svg (XML mit Text/Metadaten) und .import (Textkonfig mit Quellpfaden) werden geprueft.
+# .uid enthaelt nur eine technische ID und bleibt ausgelassen; Binaerdateien
+# (auch mit Textendung) erkennt lies_datei an NUL-Bytes und ueberspringt sie.
+ENDUNGEN = {
+    ".gd", ".cs", ".md", ".json", ".tres", ".tscn", ".cfg", ".txt", ".py", ".yml", ".yaml",
+    ".svg", ".import",
+}
+# Dateien ueber dieser Groesse werden blockweise geprueft statt komplett geladen.
+MAX_GANZ_BYTES = 5 * 1024 * 1024
+BLOCK_BYTES = 1024 * 1024
+UEBERLAPP_ZEILEN = 3  # Wortfolgen (max. 4 Woerter) duerfen ueber Zeilenumbrueche gehen
 IGNORIERTE_ORDNER = {".git", ".godot", ".mono", "bin", "obj"}
 IGNORIERTE_PFADE = {"game/addons"}
 
@@ -69,14 +79,31 @@ def gestagte_dateien(root):
 
 
 def lies_datei(root, rel, staged):
+    """Liefert den Text, einen Zeilen-Iterator (grosse Dateien) oder None (binaer)."""
     if staged:
         daten = _git(root, "show", ":./" + rel)
     else:
-        with open(os.path.join(root, rel), "rb") as f:
+        pfad = os.path.join(root, rel)
+        if os.path.getsize(pfad) > MAX_GANZ_BYTES:
+            return _zeilen_streamen(pfad)
+        with open(pfad, "rb") as f:
             daten = f.read()
     if b"\0" in daten:
         return None  # binaer
     return daten.decode("utf-8", "replace")
+
+
+def _zeilen_streamen(pfad):
+    with open(pfad, "rb") as f:
+        if b"\0" in f.read(8192):
+            return None
+    return _zeilen_generator(pfad)
+
+
+def _zeilen_generator(pfad):
+    with open(pfad, "rb") as f:
+        for zeile in f:
+            yield zeile.decode("utf-8", "replace")
 
 
 class Pruefer:
@@ -104,6 +131,32 @@ class Pruefer:
     def pruefe_text(self, text):
         """Liefert sortierte Liste (zeile, wortfolge) der Treffer."""
         return sorted((z, w) for z, w in kandidaten(text) if self.ist_treffer(w))
+
+
+def pruefe_gross(pruefer, text_oder_zeilen):
+    """Wie Pruefer.pruefe_text, aber blockweise (~1 MB) mit Ueberlappung, damit
+    der Speicherbedarf bei sehr grossen Dateien begrenzt bleibt. Zeilennummern
+    bleiben absolut."""
+    if isinstance(text_oder_zeilen, str):
+        text_oder_zeilen = text_oder_zeilen.splitlines(keepends=True)
+    treffer = set()
+    block, groesse, erste = [], 0, 1  # erste = Zeilennummer von block[0]
+
+    def fertig():
+        for z, w in pruefer.pruefe_text("".join(block)):
+            treffer.add((z + erste - 1, w))
+
+    for zeile in text_oder_zeilen:
+        block.append(zeile)
+        groesse += len(zeile)
+        if groesse >= BLOCK_BYTES and len(block) > UEBERLAPP_ZEILEN:
+            fertig()
+            behalten = block[-UEBERLAPP_ZEILEN:]
+            erste += len(block) - len(behalten)
+            block, groesse = behalten, sum(len(x) for x in behalten)
+    if block:
+        fertig()
+    return sorted(treffer)
 
 
 def main(argv=None):
@@ -155,7 +208,10 @@ def main(argv=None):
             continue
         if text is None:
             continue
-        treffer = pruefer.pruefe_text(text)
+        if isinstance(text, str) and len(text) <= MAX_GANZ_BYTES:
+            treffer = pruefer.pruefe_text(text)
+        else:
+            treffer = pruefe_gross(pruefer, text)
         if not treffer:
             continue
         dateien_mit_treffern += 1

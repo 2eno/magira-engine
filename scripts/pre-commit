@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Beispiel-Pre-Commit-Hook: prüft gestagte Dateien auf Namen (tools/leak_check.py).
+#
+# Installieren:  cp scripts/pre-commit .git/hooks/pre-commit
+# Hash-Datei und Salt liegen außerhalb des Repos; Pfade per Umgebung:
+#   LEAK_HASHES  (Standard: ~/.config/magira/namen.hashes)
+#   LEAK_SALT    (Standard: ~/.config/magira/salt.txt)
+# Fehlen die Dateien, wird der Check mit Hinweis übersprungen.
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+HASHES="${LEAK_HASHES:-$HOME/.config/magira/namen.hashes}"
+SALT="${LEAK_SALT:-$HOME/.config/magira/salt.txt}"
+
+if [[ ! -f "$HASHES" || ! -f "$SALT" ]]; then
+	echo "pre-commit: Leak-Check übersprungen (Hash-Datei/Salt nicht gefunden)." >&2
+	exit 0
+fi
+
+exec python3 "$ROOT/tools/leak_check.py" --root "$ROOT" --hashes "$HASHES" --salt "$SALT" --staged

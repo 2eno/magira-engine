@@ -88,6 +88,15 @@ Pro Treffer wird nur `Datei:Zeile` ausgegeben (ohne den gefundenen Namen), damit
 
 **Exit-Code:** 0 = keine Treffer, 1 = Treffer gefunden, 2 = Fehler.
 
+- **Geprüft:** `.gd .cs .md .json .tres .tscn .cfg .txt .py .yml .yaml .svg .import`.
+  Nicht geprüft: `.uid`, Binärdateien (NUL-Byte), `game/addons`, `.git`, `.godot`, `.mono`, `bin`, `obj`.
+- **Große Dateien:** über 5 MB wird blockweise (~1 MB, 3 Zeilen Überlappung) geprüft,
+  damit der Speicher begrenzt bleibt.
+- **Pre-Commit:** `cp scripts/pre-commit .git/hooks/pre-commit`; Pfade über `LEAK_HASHES`
+  und `LEAK_SALT` (Standard `~/.config/magira/`). Ohne die Dateien wird übersprungen.
+- **CI:** Job `leak-check` läuft, wenn die Repo-Secrets `LEAK_HASHES` (Dateiinhalt) und
+  `LEAK_SALT` (Dateiinhalt) gesetzt sind, sonst wird er mit Hinweis übersprungen.
+
 ## Lizenz
 
 [MIT License](LICENSE) © 2026 2eno
