@@ -62,3 +62,27 @@ jobs:
 
       - name: Tests
         run: ./scripts/test.sh
+
+  leak-check:
+    name: leak-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      # Optional: Secrets LEAK_HASHES (Inhalt der Hash-Datei) und LEAK_SALT (Inhalt der
+      # Salt-Datei). Ohne beide (z. B. Fork-PRs) wird der Check mit Hinweis übersprungen.
+      - name: Leak-Check
+        env:
+          LEAK_HASHES: ${{ secrets.LEAK_HASHES }}
+          LEAK_SALT: ${{ secrets.LEAK_SALT }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$LEAK_HASHES" || -z "$LEAK_SALT" ]]; then
+            echo "::notice::Leak-Check übersprungen: Secrets LEAK_HASHES und LEAK_SALT nicht gesetzt."
+            exit 0
+          fi
+          dir="$(mktemp -d)"
+          printf '%s\n' "$LEAK_HASHES" > "$dir/namen.hashes"
+          printf '%s' "$LEAK_SALT" > "$dir/salt.txt"
+          python3 tools/leak_check.py --hashes "$dir/namen.hashes" --salt "$dir/salt.txt"
