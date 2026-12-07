@@ -15,6 +15,14 @@ for arg in "$@"; do
 done
 """
 
+# Ersetzt dotnet: schreibt einen TRX-Bericht mit einem ausgefuehrten Test.
+DOTNET_STUB = """#!/bin/sh
+while [ $# -gt 0 ]; do
+  [ "$1" = --results-directory ] && echo '<Counters total="1" executed="1" />' > "$2/dotnet.trx"
+  shift
+done
+"""
+
 
 def report(*suites):
     body = "".join(f'<testsuite name="{s}" tests="1" >\n</testsuite>\n' for s in suites)
@@ -29,7 +37,7 @@ class GutReportCheckTest(unittest.TestCase):
         (self.root / "scripts").mkdir()
         shutil.copy(TEST_SH, self.root / "scripts" / "test.sh")
         self.add_file("game/.godot/global_script_class_cache.cfg")
-        for name, content in (("godot", GODOT_STUB), ("dotnet", "#!/bin/sh\n"), ("python3", "#!/bin/sh\n")):
+        for name, content in (("godot", GODOT_STUB), ("dotnet", DOTNET_STUB), ("python3", "#!/bin/sh\n")):
             stub = self.add_file(f"bin/{name}", content)
             stub.chmod(0o755)
 
