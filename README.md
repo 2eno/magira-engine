@@ -4,10 +4,9 @@ Eine [Godot 4](https://godotengine.org/).NET-Spiel-Engine mit C#-Codebasis und G
 
 ## Voraussetzungen
 
-- **Godot 4.7.2** mit Mono/.NET (Download: [Godot Releases](https://github.com/godotengine/godot/releases/tag/4.7.2-stable))
-- **.NET 8 SDK** (wird von Godot .NET benötigt)
+- **Godot 4.7.2** mit Mono (Download: [Godot Releases](https://github.com/godotengine/godot/releases/tag/4.7.2-stable))
 - **Python 3** (für die Leak-Checks in `tools/`)
-- **dotnet** (für C#-Build und `dotnet test`)
+- **dotnet** (für den C#-Build und `dotnet test`)
 - **Git**
 
 ## Projektstruktur
@@ -43,29 +42,33 @@ Das Skript führt drei Test-Suiten nacheinander aus:
 
 | Suite | Beschreibung | Voraussetzung |
 |-------|-------------|----------------|
-| `dotnet test` | C#-Unit-Tests (.NET) | .NET SDK |
+| `dotnet test` | C#-Build-Prüfung (.NET) | .NET SDK |
 | `GUT (game/tests)` | Godot-Szenario-Tests (headless) | `godot-mono` |
 | `Python (tools/tests)` | Unit-Tests für Leak-Tools | Python 3 |
+
+> **Hinweis:** `dotnet test` prüft derzeit nur den Build (keine C#-Tests vorhanden). Die GUT-Suite enthält einen Rauchtest in `game/tests/test_smoke.gd`.
 
 Einzelne Suiten lassen sich ebenfalls ausführen:
 
 ```sh
-# Nur C#-Tests
-dotnet test game/game.csproj
+# Nur dotnet
+dotnet test
 
-# Nur GUT-Tests
-godot-mono --headless --path game -s res://addons/gut/gut_cmdln.gd -gdir=res://tests -gexit
+# Nur GUT-Tests (erfordert vorherigen Import)
+godot-mono --headless --path game --import
+godot-mono --headless --path game \
+    -s res://addons/gut/gut_cmdln.gd \
+    -gconfig= -gdir=res://tests -ginclude_subdirs -gexit
 
 # Nur Python-Tests
 python3 -m unittest discover -s tools/tests
 ```
 
-> **Hinweis:** Detaillierte Informationen zum Testen und zur CI findest du in [CLAUDE.md](CLAUDE.md).
+> **Hinweis:** Es wird empfohlen, `./scripts/test.sh` zu verwenden, da es alle Voraussetzungen (z. B. Godot-Import für GUT) selbstständig handhabt.
 
 ## Leak-Check
 
-Die Leak-Tools in `tools/` durchsuchen den Code nach Namen (z. B. von Charakteren oder NPCs),
-um versehentliche Festkodierungen zu entdecken.
+Die Leak-Tools in `tools/` suchen in Textdateien nach Namen aus einer Klartextliste oder einer gesalzenen SHA-256-Hash-Datei, damit vertrauliche Namen (z. B. von Charakteren) nicht im Repo oder in Logs landen.
 
 ```sh
 # Klartext-Namensliste prüfen
@@ -78,7 +81,12 @@ python3 tools/leak_check.py --hashes namen.hashes --salt salt.txt
 
 - `--root .` — Root-Verzeichnis anpassen (Standard: aktuelles Verzeichnis)
 - `--staged` — Nur gestagte Dateien prüfen (Git-Index)
-- `--ignore erlaubt.txt` — Erlaubte Wörter ausschließen
+- `--ignore erlaubt.txt` — Erlaubte Wörter/Wortfolgen ausschließen
+- `--zeige-woerter` — Gefundene Namen zusätzlich zur Datei:Zeile ausgeben
+
+Pro Treffer wird nur `Datei:Zeile` ausgegeben (ohne den gefundenen Namen), damit die Ausgabe auch in Logs sicher ist. Mit `--zeige-woerter` wird das Wort angehängt.
+
+**Exit-Code:** 0 = keine Treffer, 1 = Treffer gefunden, 2 = Fehler.
 
 ## Lizenz
 
