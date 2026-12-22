@@ -29,9 +29,13 @@ from leak_common import hash_name, kandidaten, lies_hashes, lies_liste, lies_sal
 # .svg (XML mit Text/Metadaten) und .import (Textkonfig mit Quellpfaden) werden geprueft.
 # .uid enthaelt nur eine technische ID und bleibt ausgelassen; Binaerdateien
 # (auch mit Textendung) erkennt lies_datei an NUL-Bytes und ueberspringt sie.
+# Dateien ohne Endung (LICENSE, scripts/pre-commit) und Dotfiles (.editorconfig,
+# .gitattributes) werden ebenfalls als Text geprueft.
 ENDUNGEN = {
     ".gd", ".cs", ".md", ".json", ".tres", ".tscn", ".cfg", ".txt", ".py", ".yml", ".yaml",
     ".svg", ".import",
+    ".gdshader", ".gdshaderinc", ".csproj", ".props", ".sln", ".sh", ".toml", ".ini", ".xml",
+    ".html", ".csv", ".po",
 }
 # Dateien ueber dieser Groesse werden blockweise geprueft statt komplett geladen.
 MAX_GANZ_BYTES = 5 * 1024 * 1024
@@ -50,7 +54,8 @@ def ist_ignoriert(relpfad):
 
 
 def ist_textdatei(relpfad):
-    return os.path.splitext(relpfad)[1].lower() in ENDUNGEN
+    endung = os.path.splitext(os.path.basename(relpfad))[1].lower()
+    return endung == "" or endung in ENDUNGEN
 
 
 def dateien_im_baum(root):

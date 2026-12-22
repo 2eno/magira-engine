@@ -171,6 +171,24 @@ class TestLeakCheck(Basis):
         self.assertIn("art/icon.png.import:1", out.splitlines())
         self.assertNotIn("art/a.gd.uid:1", out.splitlines())
 
+    def test_weitere_textarten_werden_geprueft(self):
+        self.datei("game/game.csproj", "<Project><Authors>Zorbo</Authors></Project>\n")
+        self.datei("magira.sln", "# Zorbo\n")
+        self.datei("scripts/run.sh", "#!/bin/sh\n# Zorbo\n")
+        self.datei("scripts/pre-commit", "#!/bin/sh\n# Zorbo\n")
+        self.datei("LICENSE", "Copyright Zorbo\n")
+        self.datei(".editorconfig", "# Zorbo\n")
+        code, out, _ = self.check("--names", self.namen)
+        zeilen = out.splitlines()
+        for erwartet in ("game/game.csproj:1", "magira.sln:1", "scripts/run.sh:2",
+                         "scripts/pre-commit:2", "LICENSE:1", ".editorconfig:1"):
+            self.assertIn(erwartet, zeilen)
+
+    def test_binaerdatei_ohne_endung_wird_uebersprungen(self):
+        self.datei("tools/blob", b"Zorbo\0\x01", binaer=True)
+        code, out, _ = self.check("--names", self.namen)
+        self.assertNotIn("tools/blob:1", out.splitlines())
+
     def test_datei_ueber_5_mb_blockweise(self):
         zeile = "lorem ipsum dolor sit amet\n"
         n = (6 * 1024 * 1024) // len(zeile)
