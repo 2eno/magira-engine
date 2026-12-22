@@ -235,6 +235,30 @@ class TestLeakCheck(Basis):
         code, out, _ = self.check("--names", self.namen)
         self.assertEqual((code, out), (0, ""))
 
+    def test_unlesbare_datei_ist_fehler(self):
+        schreibe(self.namen, "Gibtsnichtname\n")
+        os.symlink("gibt-es-nicht", os.path.join(self.root, "kaputt.txt"))
+        code, out, err = self.check("--names", self.namen)
+        self.assertEqual(code, 2)
+        self.assertIn("kaputt.txt", err)
+        self.assertIn("FileNotFoundError", err)
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
+    def test_datei_ohne_leserecht_ist_fehler(self):
+        schreibe(self.namen, "Gibtsnichtname\n")
+        self.datei("geheim.txt", "Nichts\n")
+        pfad = os.path.join(self.root, "geheim.txt")
+        os.chmod(pfad, 0)
+        self.addCleanup(os.chmod, pfad, 0o600)
+        code, _, err = self.check("--names", self.namen)
+        self.assertEqual(code, 2)
+        self.assertIn("PermissionError", err)
+
+    def test_treffer_haben_vorrang_vor_unlesbar(self):
+        os.symlink("gibt-es-nicht", os.path.join(self.root, "kaputt.txt"))
+        code, _, _ = self.check("--names", self.namen)
+        self.assertEqual(code, 1)
+
     def test_eingabedateien_im_baum_werden_uebersprungen(self):
         namen_im_repo = os.path.join(self.root, "namen.txt")
         schreibe(namen_im_repo, ERFUNDENE_NAMEN)

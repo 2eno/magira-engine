@@ -14,7 +14,8 @@ CamelCase-Grenzen geteilt ("npc_MaxMuster" -> "npc", "max", "muster").
 Ausgabe pro Treffer nur "Datei:Zeile" - ohne das Wort, weil die Ausgabe auch in
 Logs oder bei einer KI landen kann. Mit --zeige-woerter kommt das Wort dazu.
 
-Exit-Code: 0 = keine Treffer, 1 = Treffer, 2 = Fehler.
+Exit-Code: 0 = keine Treffer, 1 = Treffer, 2 = Fehler (auch wenn eine Datei nicht
+lesbar war und deshalb nicht geprueft werden konnte; Treffer haben dann Vorrang: 1).
 """
 
 import argparse
@@ -203,6 +204,7 @@ def main(argv=None):
 
     treffer_gesamt = 0
     dateien_mit_treffern = 0
+    nicht_lesbar = 0
     for rel in dateien:
         if os.path.realpath(os.path.join(root, rel)) in eigene:
             continue
@@ -210,6 +212,7 @@ def main(argv=None):
             text = lies_datei(root, rel, args.staged)
         except (OSError, subprocess.CalledProcessError) as e:
             print("Warnung: %s nicht lesbar (%s)" % (rel, e.__class__.__name__), file=sys.stderr)
+            nicht_lesbar += 1
             continue
         if text is None:
             continue
@@ -233,6 +236,9 @@ def main(argv=None):
     if treffer_gesamt:
         print("%d Treffer in %d Datei(en)." % (treffer_gesamt, dateien_mit_treffern), file=sys.stderr)
         return 1
+    if nicht_lesbar:
+        print("%d Datei(en) nicht lesbar, Pruefung unvollstaendig." % nicht_lesbar, file=sys.stderr)
+        return 2
     return 0
 
 
