@@ -6,6 +6,6 @@ updates:
       interval: "weekly"
 
   - package-ecosystem: "nuget"
-    directory: "/"
+    directory: "/game"
     schedule:
       interval: "weekly"
