@@ -75,7 +75,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # Optional: Secrets LEAK_HASHES (Inhalt der Hash-Datei) und LEAK_SALT (Inhalt der
       # Salt-Datei). Ohne beide (z. B. Fork-PRs) wird der Check mit Hinweis übersprungen.
