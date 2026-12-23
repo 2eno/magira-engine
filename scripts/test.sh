@@ -58,6 +58,16 @@ gut_tests() {
 		echo "GUT hat keine Tests in game/tests gefunden." >&2
 		return 1
 	fi
+	# GUT verwirft Skripte, die es nicht laden kann (Syntaxfehler, falsche
+	# Basisklasse), nur mit einer Warnung. Jedes muss im Bericht stehen.
+	local script missing=0
+	while IFS= read -r script; do
+		if ! grep -qF "<testsuite name=\"${script#game/}\" " "$junit"; then
+			echo "GUT hat das Testskript nicht geladen: $script" >&2
+			missing=1
+		fi
+	done < <(find game/tests -name 'test_*.gd')
+	return "$missing"
 }
 
 python_tests() {
