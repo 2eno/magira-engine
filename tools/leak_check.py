@@ -17,8 +17,13 @@ Benachbarte Buchstabenfolgen werden mit Leerzeichen, '-' und "'" verbunden
 ("jean_luc" trifft "Jean-Luc"); typografische Apostrophe und Unicode-Bindestriche
 gelten auch als "'" bzw. "-".
 
-Ausgabe pro Treffer nur "Datei:Zeile" - ohne das Wort, weil die Ausgabe auch in
-Logs oder bei einer KI landen kann. Mit --zeige-woerter kommt das Wort dazu.
+Geprueft werden auch die Datei- und Verzeichnisnamen aller nicht ignorierten
+Dateien, unabhaengig von Endung und Inhalt.
+
+Ausgabe pro Treffer nur "Datei:Zeile" bzw. "Datei: Name im Pfad" - ohne das Wort,
+weil die Ausgabe auch in Logs oder bei einer KI landen kann. Pfadteile mit einem
+Treffer werden in allen Meldungen durch "***" ersetzt. Mit --zeige-woerter kommt
+das Wort dazu und der Pfad wird vollstaendig angezeigt.
 
 Exit-Code: 0 = keine Treffer, 1 = Treffer, 2 = Fehler (auch wenn eine Datei nicht
 lesbar war und deshalb nicht geprueft werden konnte; Treffer haben dann Vorrang: 1).
@@ -91,9 +96,11 @@ def dateien_im_baum(root):
             u for u in unterordner
             if u not in IGNORIERTE_ORDNER and not ist_ignoriert(rel_ordner + u + "/x")
         )
-        for name in sorted(dateien):
+        # os.walk folgt Verzeichnis-Symlinks nicht; ihr Name wird trotzdem geprueft.
+        links = [u for u in unterordner if os.path.islink(os.path.join(ordner, u))]
+        for name in sorted(dateien + links):
             rel = rel_ordner + name
-            if ist_textdatei(rel) and not ist_ignoriert(rel):
+            if not ist_ignoriert(rel):
                 yield rel
 
 
@@ -104,7 +111,7 @@ def _git(root, *args):
 def gestagte_dateien(root):
     ausgabe = _git(root, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "--relative", "-z")
     for rel in ausgabe.decode("utf-8", "surrogateescape").split("\0"):
-        if rel and ist_textdatei(rel) and not ist_ignoriert(rel):
+        if rel and not ist_ignoriert(rel):
             yield rel
 
 
@@ -187,6 +194,33 @@ class Pruefer:
         """Liefert sortierte Liste (zeile, wortfolge) der Treffer."""
         return sorted((z, w) for z, w in kandidaten(text) if self.ist_treffer(w))
 
+    def pruefe_pfad(self, relpfad):
+        """Liefert (sortierte Woerter, Indizes der zu maskierenden Pfadteile).
+        Wortfolgen duerfen ueber mehrere Pfadteile gehen."""
+        teile = relpfad.split("/")
+
+        def woerter(von, bis):
+            return {w for _, w in self.pruefe_text("/".join(teile[von:bis]))}
+
+        alle = woerter(0, len(teile))
+        maskiert = set()
+        if alle:
+            for von in range(len(teile)):
+                for bis in range(von + 1, len(teile) + 1):
+                    # Nur die kleinsten Bereiche, die ein Wort enthalten.
+                    if woerter(von, bis) - woerter(von + 1, bis) - woerter(von, bis - 1):
+                        maskiert.update(range(von, bis))
+        return sorted(alle), maskiert
+
+
+def maskiere(relpfad, indizes):
+    return "/".join("***" if i in indizes else t for i, t in enumerate(relpfad.split("/")))
+
+
+def druckbar(pfad):
+    """Nicht als UTF-8 darstellbare Bytes eines Dateinamens maskiert ausgeben."""
+    return pfad.encode("utf-8", "backslashreplace").decode("utf-8")
+
 
 def pruefe_gross(pruefer, text_oder_zeilen):
     """Wie Pruefer.pruefe_text, aber blockweise (~1 MB) mit Ueberlappung, damit
@@ -248,11 +282,14 @@ def main(argv=None):
         try:
             text = lies_nachricht(args.message)
         except OSError as e:
-            print("Fehler: %s" % e, file=sys.stderr)
+            # Ohne str(e): die Meldung enthielte den Pfad.
+            print("Fehler: Commit-Nachricht nicht lesbar (%s)" % e.__class__.__name__, file=sys.stderr)
             return 2
         treffer = pruefer.pruefe_text(text)
         # Nur der Dateiname: der volle Pfad koennte selbst einen Namen enthalten.
         datei = os.path.basename(args.message)
+        if not args.zeige_woerter:
+            datei = maskiere(datei, pruefer.pruefe_pfad(datei)[1])
         if args.zeige_woerter:
             for zeile, wort in treffer:
                 print("%s:%d: %s" % (datei, zeile, wort))
@@ -267,38 +304,50 @@ def main(argv=None):
     try:
         dateien = list(gestagte_dateien(root) if args.staged else dateien_im_baum(root))
     except (OSError, subprocess.CalledProcessError) as e:
-        print("Fehler beim Auflisten der Dateien: %s" % e, file=sys.stderr)
+        # Ohne str(e): die Meldung enthielte den Pfad.
+        print("Fehler beim Auflisten der Dateien (%s)" % e.__class__.__name__, file=sys.stderr)
         return 2
 
     treffer_gesamt = 0
     dateien_mit_treffern = 0
     nicht_lesbar = 0
     for rel in dateien:
-        if os.path.realpath(os.path.join(root, rel)) in eigene:
-            continue
-        try:
-            text = lies_datei(root, rel, args.staged)
-        except (OSError, subprocess.CalledProcessError) as e:
-            print("Warnung: %s nicht lesbar (%s)" % (rel, e.__class__.__name__), file=sys.stderr)
-            nicht_lesbar += 1
-            continue
-        if text is None:
-            continue
-        if isinstance(text, str) and len(text) <= MAX_GANZ_BYTES:
-            treffer = pruefer.pruefe_text(text)
-        else:
-            treffer = pruefe_gross(pruefer, text)
+        pfad_woerter, maskiert = pruefer.pruefe_pfad(rel)
+        anzeige = druckbar(rel if args.zeige_woerter else maskiere(rel, maskiert))
+        if pfad_woerter:
+            if args.zeige_woerter:
+                for wort in pfad_woerter:
+                    print("%s: Name im Pfad: %s" % (anzeige, wort))
+                treffer_gesamt += len(pfad_woerter)
+            else:
+                print("%s: Name im Pfad" % anzeige)
+                treffer_gesamt += 1
+
+        treffer = []
+        voll = os.path.join(root, rel)
+        verzeichnis_link = not args.staged and os.path.isdir(voll)
+        if ist_textdatei(rel) and not verzeichnis_link and os.path.realpath(voll) not in eigene:
+            try:
+                text = lies_datei(root, rel, args.staged)
+                if isinstance(text, str) and len(text) <= MAX_GANZ_BYTES:
+                    treffer = pruefer.pruefe_text(text)
+                elif text is not None:
+                    treffer = pruefe_gross(pruefer, text)
+            except (OSError, subprocess.CalledProcessError) as e:
+                print("Warnung: %s nicht lesbar (%s)" % (anzeige, e.__class__.__name__), file=sys.stderr)
+                nicht_lesbar += 1
         if not treffer:
+            dateien_mit_treffern += bool(pfad_woerter)
             continue
         dateien_mit_treffern += 1
         if args.zeige_woerter:
             for zeile, wort in treffer:
-                print("%s:%d: %s" % (rel, zeile, wort))
+                print("%s:%d: %s" % (anzeige, zeile, wort))
             treffer_gesamt += len(treffer)
         else:
             zeilen = sorted({z for z, _ in treffer})
             for zeile in zeilen:
-                print("%s:%d" % (rel, zeile))
+                print("%s:%d" % (anzeige, zeile))
             treffer_gesamt += len(zeilen)
 
     if treffer_gesamt:

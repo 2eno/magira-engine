@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unicodedata
 import unittest
+from unittest import mock
 
 TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, TOOLS)
@@ -368,6 +369,111 @@ class TestKodierungen(Basis):
         code, out, _ = starte(leak_check, ["--root", self.root, "--names", self.namen])
         self.assertEqual(code, 1)
         self.assertEqual(sorted(out.splitlines()), ["gemischt.txt:2", "gemischt_gross.txt:2"])
+
+
+class TestPfade(Basis):
+    """Datei- und Verzeichnisnamen werden geprueft und in der Ausgabe maskiert."""
+
+    def check(self, *extra):
+        code, out, err = starte(leak_check, ["--root", self.root, "--names", self.namen] + list(extra))
+        return code, out.splitlines(), err
+
+    def pruefe_maskiert(self, erwartet, *extra):
+        code, out, err = self.check(*extra)
+        self.assertEqual((code, out), (1, erwartet))
+        for wort in ("zorbo", "brunhilde", "quarzfeld"):
+            self.assertNotIn(wort, ("\n".join(out) + err).lower())
+
+    def test_textdatei(self):
+        self.datei("art/npc_Zorbo.gd", "sauber\n")
+        self.pruefe_maskiert(["art/***: Name im Pfad"])
+
+    def test_binaerdatei_und_ungepruefte_endung(self):
+        self.datei("art/Zorbo.png", b"\0\x01", binaer=True)
+        self.datei("snd/zorbo_theme.ogg", b"\0", binaer=True)
+        self.pruefe_maskiert(["art/***: Name im Pfad", "snd/***: Name im Pfad"])
+
+    def test_verzeichnis(self):
+        self.datei("art/Zorbo/icon.png", b"\0", binaer=True)
+        self.pruefe_maskiert(["art/***/icon.png: Name im Pfad"])
+
+    def test_name_ueber_mehrere_segmente(self):
+        self.datei("x/brunhilde/123/quarzfeld/a.gd", "sauber\n")
+        self.pruefe_maskiert(["x/***/***/***/a.gd: Name im Pfad"])
+
+    def test_alle_teile_ueberlappender_namen_werden_maskiert(self):
+        schreibe(self.namen, "Zorbo\nZorbo Quarzfeld\n")
+        self.datei("zorbo/quarzfeld/a.gd", "sauber\n")
+        self.pruefe_maskiert(["***/***/a.gd: Name im Pfad"])
+
+    def test_inhaltstreffer_unter_solchem_pfad(self):
+        self.datei("Zorbo/a.gd", "x\nZorbo\n")
+        self.pruefe_maskiert(["***/a.gd: Name im Pfad", "***/a.gd:2"])
+
+    def test_unlesbare_datei_unter_solchem_pfad(self):
+        os.makedirs(os.path.join(self.root, "Zorbo"))
+        os.symlink("gibt-es-nicht", os.path.join(self.root, "Zorbo", "kaputt.txt"))
+        code, out, err = self.check()
+        self.assertEqual((code, out), (1, ["***/kaputt.txt: Name im Pfad"]))
+        self.assertIn("***/kaputt.txt nicht lesbar", err)
+        self.assertNotIn("zorbo", err.lower())
+
+    def test_lesefehler_beim_blockweisen_lesen(self):
+        self.datei("Zorbo/gross.txt", "x\n")
+
+        def kaputt():
+            raise OSError(5, "Fehler", os.path.join(self.root, "Zorbo", "gross.txt"))
+            yield
+
+        with mock.patch.object(leak_check, "lies_datei", lambda *a: kaputt()):
+            code, out, err = self.check()
+        self.assertEqual((code, out), (1, ["***/gross.txt: Name im Pfad"]))
+        self.assertIn("***/gross.txt nicht lesbar", err)
+        self.assertNotIn("zorbo", err.lower())
+
+    def test_verzeichnis_symlink(self):
+        self.datei("ziel/a.gd", "sauber\n")
+        os.symlink("ziel", os.path.join(self.root, "Zorbo"))
+        self.pruefe_maskiert(["***: Name im Pfad"])
+
+    def test_zeige_woerter_zeigt_vollen_pfad(self):
+        self.datei("art/Zorbo.gd", "Zorbo\n")
+        code, out, _ = self.check("--zeige-woerter")
+        self.assertEqual((code, out), (1, ["art/Zorbo.gd: Name im Pfad: zorbo", "art/Zorbo.gd:1: zorbo"]))
+
+    def test_ignorierte_orte_und_erlaubte_woerter(self):
+        self.datei("game/addons/Zorbo.gd", "sauber\n")
+        self.datei("bin/Zorbo.dll", b"\0", binaer=True)
+        self.datei("art/Xantippa.png", b"\0", binaer=True)
+        erlaubt = os.path.join(self.eingabe, "erlaubt.txt")
+        schreibe(erlaubt, "Xantippa\n")
+        code, out, _ = self.check("--ignore", erlaubt)
+        self.assertEqual((code, out), (0, []))
+
+    def test_message_fehler_nennt_pfad_nicht(self):
+        fehlt = os.path.join(self.tmp, "Zorbo", "Zorbo.txt")
+        code, out, err = starte(leak_check, ["--message", fehlt, "--names", self.namen])
+        self.assertEqual(code, 2)
+        self.assertNotIn("zorbo", (out + err).lower())
+
+    def test_auflisten_fehler_nennt_pfad_nicht(self):
+        root = os.path.join(self.tmp, "Zorbo")
+        code, out, err = starte(leak_check, ["--root", root, "--staged", "--names", self.namen])
+        self.assertEqual(code, 2)
+        self.assertNotIn("zorbo", (out + err).lower())
+
+
+@unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+class TestPfadeStaged(TestPfade):
+    """Dieselben Faelle gegen den Git-Index."""
+
+    def check(self, *extra):
+        for args in (["init", "-q"], ["add", "-A", "-f"]):
+            subprocess.run(["git", "-C", self.root] + args, check=True, capture_output=True)
+        return super().check("--staged", *extra)
+
+    # Nur im Arbeitsbaum moeglich: der Index enthaelt das Symlink-Ziel als Inhalt.
+    test_unlesbare_datei_unter_solchem_pfad = None
 
 
 @unittest.skipUnless(shutil.which("git"), "git nicht installiert")

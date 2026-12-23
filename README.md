@@ -68,7 +68,7 @@ python3 -m unittest discover -s tools/tests
 
 ## Leak-Check
 
-Die Leak-Tools in `tools/` suchen in Textdateien nach Namen aus einer Klartextliste oder einer gesalzenen SHA-256-Hash-Datei, damit vertrauliche Namen (z. B. von Charakteren) nicht im Repo oder in Logs landen.
+Die Leak-Tools in `tools/` suchen in Textdateien sowie in Datei- und Verzeichnisnamen nach Namen aus einer Klartextliste oder einer gesalzenen SHA-256-Hash-Datei, damit vertrauliche Namen (z. B. von Charakteren) nicht im Repo oder in Logs landen.
 
 ```sh
 # Klartext-Namensliste prüfen
@@ -87,9 +87,15 @@ python3 tools/leak_check.py --hashes namen.hashes --salt salt.txt
 
 Pro Treffer wird nur `Datei:Zeile` ausgegeben (ohne den gefundenen Namen), damit die Ausgabe auch in Logs sicher ist. Mit `--zeige-woerter` wird das Wort angehängt.
 
+Treffer in Datei- oder Verzeichnisnamen erscheinen als `Datei: Name im Pfad`. Betroffene
+Pfadteile werden in allen Meldungen durch `***` ersetzt (z. B. `art/***/icon.png`);
+`--zeige-woerter` zeigt den vollen Pfad.
+
 **Exit-Code:** 0 = keine Treffer, 1 = Treffer gefunden, 2 = Fehler.
 
-- **Geprüft:** `.gd .cs .md .json .tres .tscn .cfg .txt .py .yml .yaml .svg .import`.
+- **Pfade:** Die Namen aller nicht ignorierten Dateien und ihrer Verzeichnisse werden
+  geprüft, auch bei Binärdateien und anderen Endungen.
+- **Inhalt geprüft:** `.gd .cs .md .json .tres .tscn .cfg .txt .py .yml .yaml .svg .import`.
   Nicht geprüft: `.uid`, Binärdateien (NUL-Byte), `game/addons`, `.git`, `.godot`, `.mono`, `bin`, `obj`.
 - **Kodierungen:** UTF-8, UTF-16/32 mit BOM und Windows-1252 (Bytes, die kein gültiges UTF-8 sind).
   UTF-16/32 ohne BOM gilt wegen der NUL-Bytes als binär.
