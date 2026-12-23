@@ -5,6 +5,9 @@
     python3 tools/leak_check.py --hashes namen.hashes --salt salt.txt [--root .] [--staged]
         [--ignore erlaubt.txt] [--zeige-woerter]
 
+Mit --message DATEI wird statt des Verzeichnisbaums nur eine Commit-Nachricht
+geprueft (fuer den commit-msg-Hook).
+
 Aus jedem Text werden alle Wortfolgen aus 1 bis 4 Woertern gebildet, normalisiert
 (NFC, Kleinschreibung, Leerraum) und mit der Liste bzw. den Hashes verglichen.
 Woerter werden auf zwei Arten gebildet: mit Bindestrich/Apostroph als ein Wort
@@ -42,6 +45,7 @@ ENDUNGEN = {
 MAX_GANZ_BYTES = 5 * 1024 * 1024
 BLOCK_BYTES = 1024 * 1024
 UEBERLAPP_ZEILEN = 3  # Wortfolgen (max. 4 Woerter) duerfen ueber Zeilenumbrueche gehen
+SCHERE = " ------------------------ >8 ------------------------"  # nach dem Kommentarzeichen
 IGNORIERTE_ORDNER = {".git", ".godot", ".mono", "bin", "obj"}
 IGNORIERTE_PFADE = {"game/addons"}
 
@@ -112,6 +116,19 @@ def _zeilen_generator(pfad):
             yield zeile.decode("utf-8", "replace")
 
 
+def lies_nachricht(pfad):
+    """Text einer Commit-Nachricht. Zeilen mit "#" werden mitgeprueft, weil Git
+    sie z. B. bei "commit -m" behaelt. Abgeschnitten wird nur der Diff, den
+    "commit -v" unter die Scherenzeile haengt."""
+    with open(pfad, "rb") as f:
+        zeilen = f.read().decode("utf-8", "replace").split("\n")
+    for i, zeile in enumerate(zeilen):
+        if zeile[1:] == SCHERE and any(z.startswith("diff --git ") for z in zeilen[i + 1:]):
+            zeilen = zeilen[:i]
+            break
+    return "\n".join(zeilen)
+
+
 class Pruefer:
     def __init__(self, namen=None, hashes=None, salt=None, erlaubt=()):
         self.namen = set(namen or ())
@@ -172,7 +189,9 @@ def main(argv=None):
     quelle.add_argument("--hashes", help="Hash-Datei von leak_hashes.py (braucht --salt)")
     parser.add_argument("--salt", help="Salt-Datei (nur mit --hashes)")
     parser.add_argument("--root", default=".", help="Wurzelverzeichnis (Standard: .)")
-    parser.add_argument("--staged", action="store_true", help="nur gestagte Dateien (Inhalt aus dem Index)")
+    umfang = parser.add_mutually_exclusive_group()
+    umfang.add_argument("--staged", action="store_true", help="nur gestagte Dateien (Inhalt aus dem Index)")
+    umfang.add_argument("--message", help="nur diese Commit-Nachricht pruefen")
     parser.add_argument("--ignore", help="Liste erlaubter Woerter/Wortfolgen")
     parser.add_argument("--zeige-woerter", action="store_true", help="gefundene Woerter mit ausgeben")
     args = parser.parse_args(argv)
@@ -192,6 +211,23 @@ def main(argv=None):
     except (OSError, ValueError) as e:
         print("Fehler: %s" % e, file=sys.stderr)
         return 2
+
+    if args.message:
+        try:
+            text = lies_nachricht(args.message)
+        except OSError as e:
+            print("Fehler: %s" % e, file=sys.stderr)
+            return 2
+        treffer = pruefer.pruefe_text(text)
+        # Nur der Dateiname: der volle Pfad koennte selbst einen Namen enthalten.
+        datei = os.path.basename(args.message)
+        if args.zeige_woerter:
+            for zeile, wort in treffer:
+                print("%s:%d: %s" % (datei, zeile, wort))
+        else:
+            for zeile in sorted({z for z, _ in treffer}):
+                print("%s:%d" % (datei, zeile))
+        return 1 if treffer else 0
 
     # Die Eingabedateien selbst nicht durchsuchen, falls sie im Baum liegen.
     eigene = {os.path.realpath(p) for p in (args.names, args.hashes, args.salt, args.ignore) if p}

@@ -288,5 +288,78 @@ class TestStaged(Basis):
         self.assertEqual(out.splitlines(), ["a.gd:1"])
 
 
+class TestMessage(Basis):
+    SCHERE = "# ------------------------ >8 ------------------------\n"
+
+    def check(self, inhalt, *extra):
+        self.msg = os.path.join(self.tmp, "COMMIT_EDITMSG")
+        schreibe(self.msg, inhalt)
+        return starte(leak_check, ["--message", self.msg, "--names", self.namen] + list(extra))
+
+    def test_name_wird_nur_mit_zeile_gemeldet(self):
+        code, out, err = self.check("fix: etwas\n\nGruss an Brunhilde Quarzfeld\n")
+        self.assertEqual(code, 1)
+        self.assertEqual(out.splitlines(), ["COMMIT_EDITMSG:3"])
+        self.assertNotIn("quarzfeld", (out + err).lower())
+        self.assertNotIn("brunhilde", (out + err).lower())
+
+    def test_saubere_nachricht(self):
+        code, out, _ = self.check("fix: etwas\n")
+        self.assertEqual((code, out), (0, ""))
+
+    def test_rautezeilen_werden_geprueft(self):
+        # git commit -m behaelt Zeilen mit "#"
+        code, out, _ = self.check("fix: etwas\n\n# Zorbo\n")
+        self.assertEqual((code, out.splitlines()), (1, ["COMMIT_EDITMSG:3"]))
+
+    def test_diff_von_commit_v_wird_nicht_geprueft(self):
+        code, out, _ = self.check("fix: etwas\n" + self.SCHERE +
+                                  "# nicht aendern\ndiff --git a/x b/x\n-Zorbo\n")
+        self.assertEqual((code, out), (0, ""))
+
+    def test_scherenzeile_ohne_diff_schneidet_nicht_ab(self):
+        code, _, _ = self.check("fix: etwas\n" + self.SCHERE + "Zorbo\n")
+        self.assertEqual(code, 1)
+
+    def test_fehlende_datei_ist_fehler(self):
+        fehlt = os.path.join(self.tmp, "gibt-es-nicht")
+        code, _, _ = starte(leak_check, ["--message", fehlt, "--names", self.namen])
+        self.assertEqual(code, 2)
+
+    def test_nicht_zusammen_mit_staged(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.check("fix\n", "--staged")
+        self.assertEqual(cm.exception.code, 2)
+
+
+@unittest.skipUnless(shutil.which("git") and shutil.which("bash") and shutil.which("python3")
+                     and os.name != "nt", "braucht git, bash, python3")
+class TestCommitMsgHook(Basis):
+    def test_hook_lehnt_namen_ab(self):
+        repo = os.path.dirname(TOOLS)
+        shutil.copytree(TOOLS, os.path.join(self.root, "tools"),
+                        ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        env = dict(os.environ, LEAK_HASHES=self.hashes, LEAK_SALT=self.salt,
+                   GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                   GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+
+        def git(*args):
+            return subprocess.run(["git", "-C", self.root] + list(args), env=env,
+                                  capture_output=True, text=True)
+
+        git("init", "-q")
+        shutil.copy(os.path.join(repo, "scripts", "commit-msg"),
+                    os.path.join(self.root, ".git", "hooks", "commit-msg"))
+
+        abgelehnt = git("commit", "--allow-empty", "-m", "Gruss an Zorbo")
+        self.assertNotEqual(abgelehnt.returncode, 0)
+        self.assertIn("COMMIT_EDITMSG:1", abgelehnt.stdout + abgelehnt.stderr)
+        self.assertNotIn("zorbo", (abgelehnt.stdout + abgelehnt.stderr).lower())
+        sauber = git("commit", "--allow-empty", "-m", "sauber")
+        self.assertEqual(sauber.returncode, 0, sauber.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

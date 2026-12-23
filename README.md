@@ -81,6 +81,7 @@ python3 tools/leak_check.py --hashes namen.hashes --salt salt.txt
 
 - `--root .` — Root-Verzeichnis anpassen (Standard: aktuelles Verzeichnis)
 - `--staged` — Nur gestagte Dateien prüfen (Git-Index)
+- `--message DATEI` — Nur eine Commit-Nachricht prüfen (nicht zusammen mit `--staged`)
 - `--ignore erlaubt.txt` — Erlaubte Wörter/Wortfolgen ausschließen
 - `--zeige-woerter` — Gefundene Namen zusätzlich zur Datei:Zeile ausgeben
 
@@ -94,6 +95,13 @@ Pro Treffer wird nur `Datei:Zeile` ausgegeben (ohne den gefundenen Namen), damit
   damit der Speicher begrenzt bleibt.
 - **Pre-Commit:** `cp scripts/pre-commit .git/hooks/pre-commit`; Pfade über `LEAK_HASHES`
   und `LEAK_SALT` (Standard `~/.config/magira/`). Ohne die Dateien wird übersprungen.
+- **Commit-Nachrichten:** `cp scripts/commit-msg .git/hooks/commit-msg` installiert einen
+  Hook, der jede neue Nachricht mit `--message DATEI` prüft; Pfade wie beim Pre-Commit.
+  Ausgegeben wird `COMMIT_EDITMSG:Zeile`. Auch `#`-Zeilen zählen (Git behält sie z. B.
+  bei `commit -m`), also auch Branch- und Dateinamen im Kommentarblock des Editors;
+  der Diff von `commit -v` zählt nicht. Die abgelehnte Nachricht bleibt in der von
+  `git rev-parse --git-path COMMIT_EDITMSG` genannten Datei. Die CI prüft
+  Commit-Nachrichten noch nicht.
 - **CI:** Job `leak-check` läuft, wenn die Repo-Secrets `LEAK_HASHES` (Dateiinhalt) und
   `LEAK_SALT` (Dateiinhalt) gesetzt sind, sonst wird er mit Hinweis übersprungen.
 
