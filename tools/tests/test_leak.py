@@ -627,6 +627,13 @@ class TestMessage(Basis):
         code, _, _ = self.check("fix: etwas\n" + self.SCHERE + "Zorbo\n")
         self.assertEqual(code, 1)
 
+    def test_cp1252_nachricht(self):
+        # z. B. "git commit -F datei" mit einer Datei aus einem Windows-Editor
+        self.msg = os.path.join(self.tmp, "COMMIT_EDITMSG")
+        schreibe(self.msg, "fix: etwas\n\nGruss an Jean-Luc Pfeffermühl\n".encode("cp1252"), binaer=True)
+        code, out, _ = starte(leak_check, ["--message", self.msg, "--names", self.namen])
+        self.assertEqual((code, out.splitlines()), (1, ["COMMIT_EDITMSG:3"]))
+
     def test_fehlende_datei_ist_fehler(self):
         fehlt = os.path.join(self.tmp, "gibt-es-nicht")
         code, _, _ = starte(leak_check, ["--message", fehlt, "--names", self.namen])
