@@ -110,10 +110,15 @@ def _git(root, *args):
 
 
 def gestagte_dateien(root):
-    ausgabe = _git(root, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "--relative", "-z")
+    ausgabe = _git(root, "diff", "--cached", "--name-only", "--diff-filter=ACMRT", "--relative", "-z")
     for rel in ausgabe.decode("utf-8", "surrogateescape").split("\0"):
         if rel and not ist_ignoriert(rel):
             yield rel
+
+
+def ist_gitlink(root, rel):
+    """Ist der Index-Eintrag ein Submodul (Modus 160000)?"""
+    return _git(root, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", rel).startswith(b"160000 ")
 
 
 def erkenne_kodierung(anfang):
@@ -127,8 +132,10 @@ def erkenne_kodierung(anfang):
 
 
 def lies_datei(root, rel, staged):
-    """Liefert den Text, einen Zeilen-Iterator (grosse Dateien) oder None (binaer)."""
+    """Liefert den Text, einen Zeilen-Iterator (grosse Dateien) oder None (binaer, Submodul)."""
     if staged:
+        if ist_gitlink(root, rel):
+            return None  # nur ein Commit-Verweis; "git show" faende nichts oder die Commit-Nachricht
         daten = _git(root, "show", ":./" + rel)
     else:
         pfad = os.path.join(root, rel)

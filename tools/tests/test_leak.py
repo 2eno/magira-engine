@@ -556,6 +556,74 @@ class TestStaged(Basis):
         self.assertEqual(out.splitlines(), ["a.gd:1"])
 
 
+@unittest.skipUnless(shutil.which("git") and os.name != "nt", "braucht git und Symlinks")
+class TestStagedTypwechsel(Basis):
+    def setUp(self):
+        super().setUp()
+        self.git("init", "-q")
+
+    def git(self, *args):
+        config = ["user.name=t", "user.email=t@example.invalid", "commit.gpgsign=false",
+                  "core.hooksPath=" + os.devnull, "core.symlinks=true"]
+        optionen = [o for c in config for o in ("-c", c)]
+        return subprocess.run(["git", "-C", self.root] + optionen + list(args),
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def committe(self, nachricht="start"):
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", nachricht)
+
+    def check(self):
+        return starte(leak_check, ["--root", self.root, "--staged", "--names", self.namen])
+
+    def wird_symlink(self, rel, ziel):
+        os.remove(os.path.join(self.root, rel))
+        os.symlink(ziel, os.path.join(self.root, rel))
+
+    def wird_gitlink(self, rel, sha):
+        self.git("update-index", "--cacheinfo", "160000,%s,%s" % (sha, rel))
+
+    def test_symlink_wird_datei(self):
+        os.symlink("ziel.gd", os.path.join(self.root, "a.gd"))
+        self.committe()
+        os.remove(os.path.join(self.root, "a.gd"))
+        self.datei("a.gd", "Zorbo\n")
+        self.git("add", "a.gd")
+        code, out, _ = self.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(out.splitlines(), ["a.gd:1"])
+
+    def test_datei_wird_symlink(self):
+        self.datei("a.gd", "sauber\n")
+        self.committe()
+        self.wird_symlink("a.gd", "Zorbo")
+        self.git("add", "a.gd")
+        code, out, _ = self.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(out.splitlines(), ["a.gd:1"])
+
+    def test_datei_wird_gitlink_commit_wird_nicht_als_inhalt_gelesen(self):
+        # Der Commit liegt im Repo selbst: "git show" wuerde seine Nachricht liefern.
+        self.datei("a.gd", "sauber\n")
+        self.committe("Zorbo")
+        self.wird_gitlink("a.gd", self.git("rev-parse", "HEAD"))
+        self.assertEqual(self.check(), (0, "", ""))
+
+    def test_datei_wird_gitlink_ohne_lokalen_commit(self):
+        self.datei("a.gd", "sauber\n")
+        self.committe()
+        self.wird_gitlink("a.gd", "1" * 40)
+        self.assertEqual(self.check(), (0, "", ""))
+
+    def test_datei_wird_gitlink_pfad_wird_geprueft(self):
+        self.datei("Zorbo", "sauber\n")
+        self.committe()
+        self.wird_gitlink("Zorbo", "1" * 40)
+        code, out, _ = self.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(out.splitlines(), ["***: Name im Pfad"])
+
+
 class TestMessage(Basis):
     SCHERE = "# ------------------------ >8 ------------------------\n"
 
