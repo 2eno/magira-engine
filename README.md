@@ -100,6 +100,8 @@ oder Hash-Liste, fehlerhafter Hash-Zeile oder `--root` ohne Verzeichnis).
   Nicht geprüft: `.uid`, Binärdateien (NUL-Byte), `game/addons`, `.git`, `.godot`, `.mono`, `bin`, `obj`.
 - **Kodierungen:** UTF-8, UTF-16/32 mit BOM und Windows-1252 (Bytes, die kein gültiges UTF-8 sind).
   UTF-16/32 ohne BOM gilt wegen der NUL-Bytes als binär.
+- **Escapes:** `\uXXXX` (auch Surrogatpaare), z. B. aus `json.dump` oder C#-/GDScript-Strings,
+  wird zusätzlich aufgelöst geprüft; andere Escape-Formen (`\UXXXXXXXX`, `\xXX`) nicht.
 - **Große Dateien:** über 5 MB wird blockweise (~1 MB, 3 Zeilen Überlappung) geprüft,
   damit der Speicher begrenzt bleibt.
 - **Pre-Commit:** `cp scripts/pre-commit .git/hooks/pre-commit`; Pfade über `LEAK_HASHES`
