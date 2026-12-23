@@ -25,6 +25,7 @@ lesbar war und deshalb nicht geprueft werden konnte; Treffer haben dann Vorrang:
 """
 
 import argparse
+import codecs
 import os
 import subprocess
 import sys
@@ -36,6 +37,8 @@ from leak_common import hash_name, kandidaten, lies_hashes, lies_liste, lies_sal
 # .svg (XML mit Text/Metadaten) und .import (Textkonfig mit Quellpfaden) werden geprueft.
 # .uid enthaelt nur eine technische ID und bleibt ausgelassen; Binaerdateien
 # (auch mit Textendung) erkennt lies_datei an NUL-Bytes und ueberspringt sie.
+# Ausnahme: Mit UTF-16/32-BOM gilt eine Datei trotz NUL-Bytes als Text. Ohne BOM
+# wird UTF-8 gelesen; ungueltige Bytes werden als Windows-1252 gedeutet.
 # Dateien ohne Endung (LICENSE, scripts/pre-commit) und Dotfiles (.editorconfig,
 # .gitattributes) werden ebenfalls als Text geprueft.
 ENDUNGEN = {
@@ -51,6 +54,20 @@ UEBERLAPP_ZEILEN = 3  # Wortfolgen (max. 4 Woerter) duerfen ueber Zeilenumbruech
 SCHERE = " ------------------------ >8 ------------------------"  # nach dem Kommentarzeichen
 IGNORIERTE_ORDNER = {".git", ".godot", ".mono", "bin", "obj"}
 IGNORIERTE_PFADE = {"game/addons"}
+# UTF-32 zuerst: die UTF-32-LE-BOM beginnt mit der UTF-16-LE-BOM.
+BOMS = (
+    (codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"),
+)
+
+
+def _als_cp1252(fehler):
+    """Deutet nur die ungueltigen Bytes als Windows-1252, damit ein einzelnes
+    fremdes Byte die UTF-8-Umlaute im Rest der Datei nicht verfaelscht."""
+    return fehler.object[fehler.start:fehler.end].decode("cp1252", "replace"), fehler.end
+
+
+codecs.register_error("leak_cp1252", _als_cp1252)
 
 
 def ist_ignoriert(relpfad):
@@ -91,6 +108,16 @@ def gestagte_dateien(root):
             yield rel
 
 
+def erkenne_kodierung(anfang):
+    """Liefert (kodierung, fehlerbehandlung) zum Dateianfang oder None (binaer)."""
+    for bom, kodierung in BOMS:
+        if anfang.startswith(bom):
+            return kodierung, "replace"
+    if b"\0" in anfang:
+        return None
+    return "utf-8", "leak_cp1252"
+
+
 def lies_datei(root, rel, staged):
     """Liefert den Text, einen Zeilen-Iterator (grosse Dateien) oder None (binaer)."""
     if staged:
@@ -101,22 +128,24 @@ def lies_datei(root, rel, staged):
             return _zeilen_streamen(pfad)
         with open(pfad, "rb") as f:
             daten = f.read()
-    if b"\0" in daten:
+    art = erkenne_kodierung(daten)
+    if art is None:
         return None  # binaer
-    return daten.decode("utf-8", "replace")
+    return daten.decode(*art)
 
 
 def _zeilen_streamen(pfad):
     with open(pfad, "rb") as f:
-        if b"\0" in f.read(8192):
-            return None
-    return _zeilen_generator(pfad)
+        art = erkenne_kodierung(f.read(8192))
+    if art is None:
+        return None
+    return _zeilen_generator(pfad, *art)
 
 
-def _zeilen_generator(pfad):
-    with open(pfad, "rb") as f:
-        for zeile in f:
-            yield zeile.decode("utf-8", "replace")
+def _zeilen_generator(pfad, kodierung, fehler):
+    # newline="\n": nur an LF trennen und nichts uebersetzen, auch bei UTF-16/32.
+    with open(pfad, encoding=kodierung, errors=fehler, newline="\n") as f:
+        yield from f
 
 
 def lies_nachricht(pfad):

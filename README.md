@@ -91,6 +91,8 @@ Pro Treffer wird nur `Datei:Zeile` ausgegeben (ohne den gefundenen Namen), damit
 
 - **Geprüft:** `.gd .cs .md .json .tres .tscn .cfg .txt .py .yml .yaml .svg .import`.
   Nicht geprüft: `.uid`, Binärdateien (NUL-Byte), `game/addons`, `.git`, `.godot`, `.mono`, `bin`, `obj`.
+- **Kodierungen:** UTF-8, UTF-16/32 mit BOM und Windows-1252 (Bytes, die kein gültiges UTF-8 sind).
+  UTF-16/32 ohne BOM gilt wegen der NUL-Bytes als binär.
 - **Große Dateien:** über 5 MB wird blockweise (~1 MB, 3 Zeilen Überlappung) geprüft,
   damit der Speicher begrenzt bleibt.
 - **Pre-Commit:** `cp scripts/pre-commit .git/hooks/pre-commit`; Pfade über `LEAK_HASHES`
