@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Prüft alle Commit-Nachrichten eines Bereichs sowie PR-Titel und -Text auf Namen
+# (tools/leak_check.py --message). Läuft im aktuellen Git-Repo.
+#
+# Aufruf:  scripts/check-messages BASE HEAD (--names DATEI | --hashes DATEI --salt DATEI)
+# Geprüft wird BASE..HEAD. Ist BASE nur Nullen (neuer Branch) oder unbekannt (Force-Push),
+# wird die gesamte Historie bis HEAD geprüft.
+# Umgebung:  PR_TITLE, PR_BODY  (optional)
+# Exit-Code: 0 = keine Treffer, 1 = Treffer, 2 = Fehler (z. B. Bereich nicht auflösbar)
+set -euo pipefail
+
+fehler() {
+	echo "check-messages: $1" >&2
+	exit 2
+}
+
+[[ $# -ge 3 ]] || fehler "Aufruf: check-messages BASE HEAD LEAK_CHECK_OPTIONEN"
+base="$1" head="$2"
+shift 2
+tool="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tools/leak_check.py"
+
+sha='^[0-9a-f]{40,64}$'
+[[ "$base" =~ $sha && "$head" =~ $sha ]] || fehler "BASE und HEAD müssen vollständige Commit-SHAs sein."
+# In einem flachen Klon fehlten Commits unbemerkt.
+[[ "$(git rev-parse --is-shallow-repository)" == false ]] || fehler "Flacher Klon, volle Historie nötig."
+git cat-file -e "$head^{commit}" 2>/dev/null || fehler "HEAD ist kein bekannter Commit."
+
+bereich="$head"
+if git cat-file -e "$base^{commit}" 2>/dev/null; then
+	bereich="$base..$head"
+else
+	echo "check-messages: BASE unbekannt, prüfe die gesamte Historie bis HEAD." >&2
+fi
+commits="$(git rev-list "$bereich")" || fehler "Commit-Bereich nicht auflösbar."
+
+dir="$(mktemp -d)"
+trap 'rm -rf "$dir"' EXIT
+status=0
+
+# pruefe DATEI: liest die Nachricht von stdin. Treffer (1) haben Vorrang vor Fehlern (2).
+pruefe() {
+	local rc=0
+	# Das angehängte Leerzeichen verhindert, dass leak_check an einer Scherenzeile
+	# abschneidet: Hier gehört der ganze Text zur Nachricht.
+	sed 's/$/ /' >"$dir/$1"
+	python3 "$tool" "${@:2}" --message "$dir/$1" || rc=$?
+	if ((rc == 1)); then
+		status=1
+	elif ((rc != 0 && status == 0)); then
+		status=2
+	fi
+}
+
+for commit in $commits; do
+	git log -1 --no-show-signature --format=%B "$commit" >"$dir/roh"
+	pruefe "commit-$commit" "$@" <"$dir/roh"
+done
+pruefe pr-title "$@" <<<"${PR_TITLE:-}"
+pruefe pr-body "$@" <<<"${PR_BODY:-}"
+
+exit "$status"
