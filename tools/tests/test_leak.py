@@ -277,6 +277,29 @@ class TestLeakCheck(Basis):
         self.assertIn("FileNotFoundError", err)
 
     @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
+    def test_lesbares_verzeichnis_ist_fehler(self):
+        """Ein nicht auflistbares Verzeichnis fuehrt zu exit 2 mit Warnung."""
+        schreibe(self.namen, "Gibtsnichtname\n")
+        ungeeignet = os.path.join(self.root, "vermutlich_lesbar")
+        os.makedirs(ungeeignet)
+        os.chmod(ungeeignet, 0o000)
+        self.addCleanup(os.chmod, ungeeignet, 0o755)
+        code, _, err = self.check("--names", self.namen)
+        self.assertEqual(code, 2)
+        self.assertIn("vermutlich_lesbar", err)
+        self.assertIn("PermissionError", err)
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
+    def test_treffer_siegen_vor_ungelistbarem_verzeichnis(self):
+        """Ein Treffer hat Vorrang vor einem nicht auflistbaren Verzeichnis."""
+        ungeeignet = os.path.join(self.root, "vermutlich_lesbar_2")
+        os.makedirs(ungeeignet)
+        os.chmod(ungeeignet, 0o000)
+        self.addCleanup(os.chmod, ungeeignet, 0o755)
+        code, _, _ = self.check("--names", self.namen)
+        self.assertEqual(code, 1)
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
     def test_datei_ohne_leserecht_ist_fehler(self):
         schreibe(self.namen, "Gibtsnichtname\n")
         self.datei("geheim.txt", "Nichts\n")
