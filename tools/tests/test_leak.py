@@ -3,6 +3,7 @@
 Ausfuehren: python3 -m unittest discover -s tools/tests
 """
 
+import codecs
 import contextlib
 import io
 import os
@@ -304,6 +305,69 @@ class TestSchreibvarianten(Basis):
         schreibe(self.namen, "O\u2019Brien\n")
         code, out, _ = starte(leak_check, ["--root", self.root, "--names", self.namen])
         self.assertEqual((code, out.splitlines()), (1, ["v4.gd:1"]))
+
+
+class TestKodierungen(Basis):
+    """UTF-16/32 mit BOM und Windows-1252, jeweils klein und ueber 5 MB."""
+
+    TEXT = "erste Zeile\r\nHeld: Jean-Luc Pfeffermühl\r\n"
+    KODIERUNGEN = {
+        "utf16le": lambda t: codecs.BOM_UTF16_LE + t.encode("utf-16-le"),
+        "utf16be": lambda t: codecs.BOM_UTF16_BE + t.encode("utf-16-be"),
+        "utf32le": lambda t: codecs.BOM_UTF32_LE + t.encode("utf-32-le"),
+        "utf32be": lambda t: codecs.BOM_UTF32_BE + t.encode("utf-32-be"),
+        "cp1252": lambda t: t.encode("cp1252"),
+    }
+
+    # Ueber 5 MB nur eine UTF-Variante und cp1252, sonst dauert der Test zu lange.
+    GROSS = ("utf16le", "cp1252")
+
+    def schreibe_alle(self, fuellung="", kodierungen=tuple(KODIERUNGEN)):
+        self.erwartete = sorted(k + ".txt:2" for k in kodierungen)
+        for k in kodierungen:
+            self.datei(k + ".txt", self.KODIERUNGEN[k](self.TEXT + fuellung), binaer=True)
+
+    def pruefe_alle(self, *extra):
+        code, out, _ = starte(leak_check, ["--root", self.root, "--names", self.namen] + list(extra))
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(out.splitlines()), self.erwartete)
+
+    def grosse_fuellung(self):
+        zeile = "lorem ipsum dolor sit amet\r\n"
+        return zeile * (leak_check.MAX_GANZ_BYTES // len(zeile) + 1)
+
+    def stage(self):
+        for args in (["init", "-q"], ["add", "."]):
+            subprocess.run(["git", "-C", self.root] + args, check=True, capture_output=True)
+
+    def test_normal(self):
+        self.schreibe_alle()
+        self.pruefe_alle()
+
+    def test_ueber_5_mb(self):
+        self.schreibe_alle(self.grosse_fuellung(), self.GROSS)
+        self.pruefe_alle()
+
+    @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+    def test_staged(self):
+        self.schreibe_alle()
+        self.stage()
+        self.pruefe_alle("--staged")
+
+    @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+    def test_staged_ueber_5_mb(self):
+        self.schreibe_alle(self.grosse_fuellung(), self.GROSS)
+        self.stage()
+        self.pruefe_alle("--staged")
+
+    def test_einzelnes_fremdes_byte_in_utf8_datei(self):
+        # Ein ungueltiges Byte darf die UTF-8-Umlaute im Rest nicht verfaelschen.
+        inhalt = self.TEXT.encode("utf-8") + b"Stra\xdfe\r\n"
+        self.datei("gemischt.txt", inhalt, binaer=True)
+        self.datei("gemischt_gross.txt", inhalt + self.grosse_fuellung().encode("utf-8"), binaer=True)
+        code, out, _ = starte(leak_check, ["--root", self.root, "--names", self.namen])
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(out.splitlines()), ["gemischt.txt:2", "gemischt_gross.txt:2"])
 
 
 @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
