@@ -159,9 +159,10 @@ def _zeilen_generator(pfad, kodierung, fehler):
 def lies_nachricht(pfad):
     """Text einer Commit-Nachricht. Zeilen mit "#" werden mitgeprueft, weil Git
     sie z. B. bei "commit -m" behaelt. Abgeschnitten wird nur der Diff, den
-    "commit -v" unter die Scherenzeile haengt."""
+    "commit -v" unter die Scherenzeile haengt. Ungueltiges UTF-8 wird wie bei
+    Dateien als Windows-1252 gedeutet."""
     with open(pfad, "rb") as f:
-        zeilen = f.read().decode("utf-8", "replace").split("\n")
+        zeilen = f.read().decode("utf-8", "leak_cp1252").split("\n")
     for i, zeile in enumerate(zeilen):
         if zeile[1:] == SCHERE and any(z.startswith("diff --git ") for z in zeilen[i + 1:]):
             zeilen = zeilen[:i]
