@@ -273,6 +273,69 @@ class TestLeakCheck(Basis):
         self.assertEqual(cm.exception.code, 2)
 
 
+class TestNichtsZuPruefen(Basis):
+    """Faelle, in denen nichts geprueft wuerde, muessen mit Exit-Code 2 enden."""
+
+    def setUp(self):
+        super().setUp()
+        self.datei("a.gd", "Zorbo\n")
+        self.eintrag = hash_name(b"test-salt-1234", "zorbo")
+
+    def check(self, *argv, root=None):
+        return starte(leak_check, ["--root", root or self.root] + list(argv))
+
+    def check_hashes(self):
+        return self.check("--hashes", self.hashes, "--salt", self.salt)
+
+    def test_leere_namensliste(self):
+        schreibe(self.namen, "# nur Kommentar\n\n   \n")
+        code, out, err = self.check("--names", self.namen)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("keine Eintraege", err)
+
+    def test_leere_hash_datei(self):
+        schreibe(self.hashes, leak_hashes.KOPFZEILE + "\n")
+        code, out, err = self.check_hashes()
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("keine Eintraege", err)
+
+    def test_fehlerhafte_hash_zeile_ohne_inhalt_in_der_meldung(self):
+        for zeile in ("Zorbo", self.eintrag[:-1], self.eintrag + "0", "g" * 64):
+            with self.subTest(laenge=len(zeile)):
+                # Ein gueltiger Hash davor darf die kaputte Zeile nicht verdecken.
+                schreibe(self.hashes, "# Kopf\n%s\n%s\n" % (self.eintrag, zeile))
+                code, out, err = self.check_hashes()
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("namen.hashes, Zeile 3", err)
+                self.assertNotIn(zeile, err)
+                self.assertNotIn("zorbo", err.lower())
+
+    def test_hash_datei_mit_bom_findet_ersten_eintrag(self):
+        schreibe(self.hashes, codecs.BOM_UTF8 + self.eintrag.encode("ascii") + b"\r\n", binaer=True)
+        code, out, _ = self.check_hashes()
+        self.assertEqual((code, out.splitlines()), (1, ["a.gd:1"]))
+
+    def test_root_ist_kein_verzeichnis(self):
+        for root in (os.path.join(self.tmp, "gibt-es-nicht"), os.path.join(self.root, "a.gd")):
+            with self.subTest(root=os.path.basename(root)):
+                code, out, err = self.check("--names", self.namen, root=root)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("--root", err)
+
+    def test_leere_ignore_liste_ist_erlaubt(self):
+        erlaubt = os.path.join(self.eingabe, "erlaubt.txt")
+        schreibe(erlaubt, "")
+        code, out, _ = self.check("--names", self.namen, "--ignore", erlaubt)
+        self.assertEqual((code, out.splitlines()), (1, ["a.gd:1"]))
+
+    def test_leak_hashes_schreibt_keine_leere_datei(self):
+        schreibe(self.namen, "# nur Kommentar\n\n")
+        code, _, err = starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.assertEqual(code, 2)
+        self.assertIn("keine Eintraege", err)
+        self.assertFalse(os.path.exists(self.hashes))
+
+
 class TestSchreibvarianten(Basis):
     VARIANTEN = ("jean_luc", "JeanLuc", "JEAN_LUC", "Jean\u2011Luc", "O\u2019Brien")
 
