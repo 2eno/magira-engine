@@ -271,6 +271,41 @@ class TestLeakCheck(Basis):
         self.assertEqual(cm.exception.code, 2)
 
 
+class TestSchreibvarianten(Basis):
+    VARIANTEN = ("jean_luc", "JeanLuc", "JEAN_LUC", "Jean\u2011Luc", "O\u2019Brien")
+
+    def setUp(self):
+        super().setUp()
+        schreibe(self.namen, "Jean-Luc\nO'Brien\n")
+        for i, variante in enumerate(self.VARIANTEN):
+            self.datei("v%d.gd" % i, "var x = %s\n" % variante)
+        self.erwartet = ["v%d.gd:1" % i for i in range(len(self.VARIANTEN))]
+
+    def test_klartext(self):
+        code, out, _ = starte(leak_check, ["--root", self.root, "--names", self.namen])
+        self.assertEqual((code, out.splitlines()), (1, self.erwartet))
+
+    def test_hashes(self):
+        starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        code, out, _ = starte(leak_check, ["--root", self.root, "--hashes", self.hashes, "--salt", self.salt])
+        self.assertEqual((code, out.splitlines()), (1, self.erwartet))
+
+    def test_gemischte_trenner_bis_vier_woerter(self):
+        w = {w for _, w in kandidaten("Zorbo_Xan_O_Quarz")}
+        self.assertIn("zorbo-xan o'quarz", w)
+        self.assertIn("zorbo'xan-o-quarz", w)
+
+    def test_unicode_zeichen_werden_auch_in_langen_namen_ersetzt(self):
+        # 5 reine Buchstabenfolgen, aber nur 4 Woerter mit Verbindungen
+        w = {w for _, w in kandidaten("Zorbo\u2010Xan van der O\u2019Quarz")}
+        self.assertIn("zorbo-xan van der o'quarz", w)
+
+    def test_liste_mit_typografischen_zeichen_findet_weiterhin(self):
+        schreibe(self.namen, "O\u2019Brien\n")
+        code, out, _ = starte(leak_check, ["--root", self.root, "--names", self.namen])
+        self.assertEqual((code, out.splitlines()), (1, ["v4.gd:1"]))
+
+
 @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
 class TestStaged(Basis):
     def git(self, *args):

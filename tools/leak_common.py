@@ -19,6 +19,15 @@ _WORT_VERBUND = re.compile(_BUCHSTABEN + r"(?:['’\-]" + _BUCHSTABEN + r")*")
 # Variante B: reine Buchstabenfolgen, zusaetzlich an CamelCase-Grenzen geteilt
 # ("npc_MaxMustermann" -> "npc", "Max", "Mustermann").
 _WORT_EINFACH = re.compile(_BUCHSTABEN)
+# Benachbarte Woerter aus Variante B werden auf alle Arten verbunden, damit
+# "jean_luc" oder "JeanLuc" auch den Listeneintrag "Jean-Luc" trifft.
+_TRENNER = (" ", "-", "'")
+# Typografische Apostrophe und Unicode-Bindestriche -> ASCII (Zeichen fuer
+# Zeichen, damit Offsets und Zeilennummern gleich bleiben).
+_NACH_ASCII = str.maketrans({
+    "\u2018": "'", "\u2019": "'", "\u02bc": "'", "\uff07": "'",
+    "\u2010": "-", "\u2011": "-", "\ufe63": "-", "\uff0d": "-",
+})
 
 
 def normalisiere(text):
@@ -102,18 +111,26 @@ def _token_folgen(text):
 def kandidaten(text, max_woerter=MAX_WOERTER):
     """Liefert die Menge (zeile, normalisierte_wortfolge) aller Wortfolgen aus
     1 bis max_woerter Woertern. Wortfolgen duerfen ueber Zeilenumbrueche gehen;
-    gemeldet wird die Zeile des ersten Wortes."""
+    gemeldet wird die Zeile des ersten Wortes.
+
+    Reine Buchstabenfolgen werden mit Leerzeichen, '-' und "'" verbunden.
+    Typografische Apostrophe und Bindestriche werden zusaetzlich zur
+    Originalschreibweise auch als ASCII geprueft."""
     text = unicodedata.normalize("NFC", text)
     anfaenge = _zeilenanfaenge(text)
     ergebnis = set()
-    for tokens in _token_folgen(text):
-        woerter = [w for _, w in tokens]
-        for i, (offset, _) in enumerate(tokens):
-            zeile = bisect.bisect_right(anfaenge, offset)
-            for n in range(1, max_woerter + 1):
-                if i + n > len(woerter):
-                    break
-                ergebnis.add((zeile, normalisiere(" ".join(woerter[i:i + n]))))
+    for variante in {text, text.translate(_NACH_ASCII)}:
+        verbund, einfach = _token_folgen(variante)
+        for tokens, trenner in ((verbund, (" ",)), (einfach, _TRENNER)):
+            # Einmal je Wort normalisieren statt je Wortfolge (Laufzeit).
+            woerter = [normalisiere(w) for _, w in tokens]
+            for i, (offset, _) in enumerate(tokens):
+                zeile = bisect.bisect_right(anfaenge, offset)
+                folgen = [woerter[i]]
+                ergebnis.add((zeile, woerter[i]))
+                for wort in woerter[i + 1:i + max_woerter]:
+                    folgen = [f + t + wort for f in folgen for t in trenner]
+                    ergebnis.update([(zeile, f) for f in folgen])
     return ergebnis
 
 

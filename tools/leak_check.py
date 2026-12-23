@@ -10,6 +10,9 @@ Aus jedem Text werden alle Wortfolgen aus 1 bis 4 Woertern gebildet, normalisier
 Woerter werden auf zwei Arten gebildet: mit Bindestrich/Apostroph als ein Wort
 ("Jean-Luc") und als reine Buchstabenfolgen, auch an Unterstrichen und
 CamelCase-Grenzen geteilt ("npc_MaxMuster" -> "npc", "max", "muster").
+Benachbarte Buchstabenfolgen werden mit Leerzeichen, '-' und "'" verbunden
+("jean_luc" trifft "Jean-Luc"); typografische Apostrophe und Unicode-Bindestriche
+gelten auch als "'" bzw. "-".
 
 Ausgabe pro Treffer nur "Datei:Zeile" - ohne das Wort, weil die Ausgabe auch in
 Logs oder bei einer KI landen kann. Mit --zeige-woerter kommt das Wort dazu.
