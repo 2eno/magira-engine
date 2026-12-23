@@ -91,7 +91,8 @@ Treffer in Datei- oder Verzeichnisnamen erscheinen als `Datei: Name im Pfad`. Be
 Pfadteile werden in allen Meldungen durch `***` ersetzt (z. B. `art/***/icon.png`);
 `--zeige-woerter` zeigt den vollen Pfad.
 
-**Exit-Code:** 0 = keine Treffer, 1 = Treffer gefunden, 2 = Fehler.
+**Exit-Code:** 0 = keine Treffer, 1 = Treffer gefunden, 2 = Fehler (auch bei leerer Namens-
+oder Hash-Liste, fehlerhafter Hash-Zeile oder `--root` ohne Verzeichnis).
 
 - **Pfade:** Die Namen aller nicht ignorierten Dateien und ihrer Verzeichnisse werden
   geprüft, auch bei Binärdateien und anderen Endungen.

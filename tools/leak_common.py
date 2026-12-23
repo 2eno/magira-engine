@@ -10,6 +10,7 @@ import re
 import unicodedata
 
 MAX_WOERTER = 4
+_HASH = re.compile(r"[0-9a-f]{64}")
 
 # Ein Wort besteht nur aus Buchstaben (keine Ziffern, kein Unterstrich).
 _BUCHSTABEN = r"[^\W\d_]+"
@@ -66,11 +67,15 @@ def lies_liste(pfad):
 
 def lies_hashes(pfad):
     hashes = set()
-    with open(pfad, encoding="utf-8") as f:
-        for zeile in f:
+    with open(pfad, encoding="utf-8-sig") as f:
+        for nr, zeile in enumerate(f, 1):
             zeile = zeile.strip().lower()
-            if zeile and not zeile.startswith("#"):
-                hashes.add(zeile)
+            if not zeile or zeile.startswith("#"):
+                continue
+            if not _HASH.fullmatch(zeile):
+                # Ohne Zeileninhalt: er koennte ein Name im Klartext sein.
+                raise ValueError("%s, Zeile %d: kein SHA-256-Hash (64 Hex-Zeichen)" % (pfad, nr))
+            hashes.add(zeile)
     return hashes
 
 

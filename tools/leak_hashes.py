@@ -39,6 +39,9 @@ def main(argv=None):
     except (OSError, ValueError) as e:
         print("Fehler: %s" % e, file=sys.stderr)
         return 2
+    if not namen:
+        print("Fehler: %s enthaelt keine Eintraege, keine Hash-Datei geschrieben." % args.names, file=sys.stderr)
+        return 2
 
     # Warnen, wenn ein Name von leak_check nicht gefunden werden kann
     # (zu viele Woerter, Ziffern, Satzzeichen ...). Nur Zeilennummern ausgeben.

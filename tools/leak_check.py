@@ -25,7 +25,8 @@ weil die Ausgabe auch in Logs oder bei einer KI landen kann. Pfadteile mit einem
 Treffer werden in allen Meldungen durch "***" ersetzt. Mit --zeige-woerter kommt
 das Wort dazu und der Pfad wird vollstaendig angezeigt.
 
-Exit-Code: 0 = keine Treffer, 1 = Treffer, 2 = Fehler (auch wenn eine Datei nicht
+Exit-Code: 0 = keine Treffer, 1 = Treffer, 2 = Fehler (auch bei leerer Namens- oder
+Hash-Liste, fehlerhafter Hash-Zeile, --root ohne Verzeichnis oder wenn eine Datei nicht
 lesbar war und deshalb nicht geprueft werden konnte; Treffer haben dann Vorrang: 1).
 """
 
@@ -268,6 +269,10 @@ def main(argv=None):
         parser.error("--salt nur zusammen mit --hashes")
 
     root = os.path.abspath(args.root)
+    if not os.path.isdir(root):
+        # Ohne Pfad: er koennte selbst einen Namen enthalten.
+        print("Fehler: --root ist kein Verzeichnis.", file=sys.stderr)
+        return 2
     try:
         erlaubt = [w for _, w in lies_liste(args.ignore)] if args.ignore else []
         if args.names:
@@ -276,6 +281,10 @@ def main(argv=None):
             pruefer = Pruefer(hashes=lies_hashes(args.hashes), salt=lies_salt(args.salt), erlaubt=erlaubt)
     except (OSError, ValueError) as e:
         print("Fehler: %s" % e, file=sys.stderr)
+        return 2
+    if not (pruefer.namen or pruefer.hashes):
+        print("Fehler: %s enthaelt keine Eintraege, nichts zu pruefen." % ("--names" if args.names else "--hashes"),
+              file=sys.stderr)
         return 2
 
     if args.message:
