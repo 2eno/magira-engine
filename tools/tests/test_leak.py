@@ -144,12 +144,12 @@ class TestLeakCheck(Basis):
         self.datei("docs/lore.md", "Kein Name hier.\nAber der Held heißt " +
                    unicodedata.normalize("NFD", "ÉLODIE wackelstein") + ".\n")
         self.datei("data/sauber.json", '{"titel": "Nichts zu sehen"}\n')
-        # ignorierte Orte und Endungen
+        # ignorierte Orte und Binaerdateien
         self.datei("game/addons/plugin/x.gd", "Zorbo\n")
         self.datei("game/.godot/cache.cfg", "Zorbo\n")
         self.datei("bin/a.txt", "Zorbo\n")
         self.datei("src/obj/b.cs", "Zorbo\n")
-        self.datei("bild.png", "Zorbo\n")
+        self.datei("bild.png", b"\x89PNG\r\n\x1a\n\0\0\0\rZorbo\n", binaer=True)
         self.datei("binaer.txt", b"Zorbo\0\x01", binaer=True)
 
     def check(self, *extra):
@@ -186,6 +186,19 @@ class TestLeakCheck(Basis):
         for erwartet in ("game/game.csproj:1", "magira.sln:1", "scripts/run.sh:2",
                          "scripts/pre-commit:2", "LICENSE:1", ".editorconfig:1"):
             self.assertIn(erwartet, zeilen)
+
+    def test_jede_endung_wird_geprueft(self):
+        dateien = ("web/a.js", "scripts/b.ps1", "data/c.voellig-unbekannt")
+        for rel in dateien:
+            self.datei(rel, "Zorbo\n")
+        code, out, _ = self.check("--names", self.namen)
+        for rel in dateien:
+            self.assertIn(rel + ":1", out.splitlines())
+
+    def test_binaerdatei_mit_unbekannter_endung_wird_uebersprungen(self):
+        self.datei("data/blob.bin", b"Zorbo\0\x01", binaer=True)
+        code, out, _ = self.check("--names", self.namen)
+        self.assertNotIn("data/blob.bin:1", out.splitlines())
 
     def test_binaerdatei_ohne_endung_wird_uebersprungen(self):
         self.datei("tools/blob", b"Zorbo\0\x01", binaer=True)
@@ -573,6 +586,12 @@ class TestPfadeStaged(TestPfade):
             subprocess.run(["git", "-C", self.root] + args, check=True, capture_output=True)
         return super().check("--staged", *extra)
 
+    def test_ignorierte_orte_und_erlaubte_woerter(self):
+        # Versionierte Dateien in bin/ werden in einem Git-Arbeitsbaum geprueft.
+        self.datei("game/addons/Zorbo.gd", "sauber\n")
+        self.datei("bin/Zorbo.dll", b"\0", binaer=True)
+        self.pruefe_maskiert(["bin/***: Name im Pfad"])
+
     # Nur im Arbeitsbaum moeglich: der Index enthaelt das Symlink-Ziel als Inhalt.
     test_unlesbare_datei_unter_solchem_pfad = None
 
@@ -660,6 +679,102 @@ class TestStagedTypwechsel(Basis):
         code, out, _ = self.check()
         self.assertEqual(code, 1)
         self.assertEqual(out.splitlines(), ["***: Name im Pfad"])
+
+
+@unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+class TestGitBaum(Basis):
+    def git(self, *args, root=None):
+        subprocess.run(["git", "-C", root or self.root, "-c", "user.name=t",
+                        "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"] + list(args),
+                       check=True, capture_output=True)
+
+    def setUp(self):
+        super().setUp()
+        self.git("init", "-q")
+
+    def check(self, *extra, root=None):
+        code, out, err = starte(leak_check, ["--root", root or self.root, "--names", self.namen] + list(extra))
+        return code, out.splitlines(), err
+
+    def test_versionierte_dateien_in_bin_und_obj_werden_geprueft(self):
+        self.datei("docs/bin/notes.md", "Zorbo\n")
+        self.datei("obj/a.txt", "Zorbo\n")
+        self.git("add", ".")
+        code, zeilen, _ = self.check()
+        self.assertEqual((code, zeilen), (1, ["docs/bin/notes.md:1", "obj/a.txt:1"]))
+
+    def test_ignoriertes_wird_nicht_geprueft_unversioniertes_schon(self):
+        self.datei(".gitignore", "build/\n*.log\n")
+        self.datei("build/out.txt", "Zorbo\n")
+        self.datei("lauf.log", "Zorbo\n")
+        self.datei("neu.ts", "Zorbo\n")
+        code, zeilen, _ = self.check()
+        self.assertEqual((code, zeilen), (1, ["neu.ts:1"]))
+
+    def test_addons_und_uid_bleiben_ausgenommen(self):
+        self.datei("game/addons/plugin/x.gd", "Zorbo\n")
+        self.datei("game/a.gd.uid", "uid://Zorbo\n")
+        self.git("add", ".")
+        self.assertEqual(self.check()[:2], (0, []))
+
+    def test_root_als_unterverzeichnis(self):
+        self.datei("oben.txt", "Zorbo\n")
+        self.datei("sub/bin/a.txt", "Zorbo\n")
+        self.git("add", ".")
+        code, zeilen, _ = self.check(root=os.path.join(self.root, "sub"))
+        self.assertEqual((code, zeilen), (1, ["bin/a.txt:1"]))
+
+    def test_ignoriertes_root_wird_trotzdem_geprueft(self):
+        self.datei(".gitignore", "export/\n")
+        self.datei("export/a.txt", "Zorbo\n")
+        code, zeilen, _ = self.check(root=os.path.join(self.root, "export"))
+        self.assertEqual((code, zeilen), (1, ["a.txt:1"]))
+
+    def test_geloeschte_versionierte_datei_ist_kein_fehler(self):
+        self.datei("weg.txt", "sauber\n")
+        self.datei("ordner/weg.txt", "sauber\n")
+        self.git("add", ".")
+        os.remove(os.path.join(self.root, "weg.txt"))
+        shutil.rmtree(os.path.join(self.root, "ordner"))
+        schreibe(os.path.join(self.root, "ordner"), "Zorbo\n")
+        code, zeilen, err = self.check()
+        self.assertEqual((code, zeilen), (1, ["ordner:1"]), err)
+
+    def test_eingebettete_repos_und_submodule_werden_geprueft(self):
+        for name in ("modul", "fremd"):
+            pfad = os.path.join(self.root, name)
+            self.datei(name + "/a.txt", "Zorbo\n")
+            self.git("init", "-q", root=pfad)
+            self.git("add", ".", root=pfad)
+            self.git("commit", "-q", "-m", "x", root=pfad)
+        self.git("add", "modul")  # Gitlink wie bei einem Submodul; "fremd" bleibt unversioniert
+        code, zeilen, err = self.check()
+        self.assertEqual((code, zeilen), (1, ["fremd/a.txt:1", "modul/a.txt:1"]), err)
+
+    @unittest.skipIf(os.name == "nt", "braucht Symlinks")
+    def test_symlink_auf_ordner_ist_kein_fehler(self):
+        self.datei("ziel/a.txt", "sauber\n")
+        os.symlink("ziel", os.path.join(self.root, "link"))
+        self.git("add", ".")
+        code, zeilen, err = self.check()
+        self.assertEqual((code, zeilen), (0, []), err)
+
+    def test_name_von_uid_datei_wird_geprueft(self):
+        self.datei("game/Zorbo.gd.uid", "uid://abc\n")
+        self.git("add", ".")
+        self.assertEqual(self.check()[:2], (1, ["game/***: Name im Pfad"]))
+
+    @unittest.skipIf(os.name == "nt", "braucht Symlinks")
+    def test_name_von_symlink_auf_ordner_wird_geprueft(self):
+        self.datei("ziel/a.txt", "sauber\n")
+        os.symlink("ziel", os.path.join(self.root, "Zorbo"))
+        self.git("add", ".")
+        self.assertEqual(self.check()[:2], (1, ["***: Name im Pfad"]))
+
+    def test_gestagte_datei_in_bin_wird_geprueft(self):
+        self.datei("docs/bin/notes.md", "Zorbo\n")
+        self.git("add", ".")
+        self.assertEqual(self.check("--staged")[:2], (1, ["docs/bin/notes.md:1"]))
 
 
 class TestMessage(Basis):
