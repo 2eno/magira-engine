@@ -29,6 +29,22 @@ _NACH_ASCII = str.maketrans({
     "\u2018": "'", "\u2019": "'", "\u02bc": "'", "\uff07": "'",
     "\u2010": "-", "\u2011": "-", "\ufe63": "-", "\uff0d": "-",
 })
+# \uXXXX wie in JSON, C# und GDScript; ein Surrogatpaar zaehlt als ein Zeichen.
+_ESCAPE = re.compile(
+    r"\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})"
+)
+
+
+def _escape_zeichen(treffer):
+    hoch, tief, einzeln = treffer.groups()
+    if einzeln is None:
+        return chr(0x10000 + ((int(hoch, 16) - 0xD800) << 10) + int(tief, 16) - 0xDC00)
+    code = int(einzeln, 16)
+    if 0xD800 <= code <= 0xDFFF:
+        return "\ufffd"  # einzelnes Surrogat: nicht als UTF-8 kodierbar
+    if code == 0x0A:
+        return " "  # sonst verschieben sich die Zeilennummern
+    return chr(code)
 
 
 def normalisiere(text):
@@ -120,11 +136,15 @@ def kandidaten(text, max_woerter=MAX_WOERTER):
 
     Reine Buchstabenfolgen werden mit Leerzeichen, '-' und "'" verbunden.
     Typografische Apostrophe und Bindestriche werden zusaetzlich zur
-    Originalschreibweise auch als ASCII geprueft."""
+    Originalschreibweise auch als ASCII geprueft. Ebenso wird der Text mit
+    aufgeloesten \\uXXXX-Escapes zusaetzlich zum Original geprueft."""
     text = unicodedata.normalize("NFC", text)
-    anfaenge = _zeilenanfaenge(text)
+    # NFC erneut: Escapes koennen kombinierende Zeichen ergeben.
+    aufgeloest = unicodedata.normalize("NFC", _ESCAPE.sub(_escape_zeichen, text))
     ergebnis = set()
-    for variante in {text, text.translate(_NACH_ASCII)}:
+    for variante in {v for t in (text, aufgeloest) for v in (t, t.translate(_NACH_ASCII))}:
+        # Offsets gelten nur innerhalb der jeweiligen Variante.
+        anfaenge = _zeilenanfaenge(variante)
         verbund, einfach = _token_folgen(variante)
         for tokens, trenner in ((verbund, (" ",)), (einfach, _TRENNER)):
             # Einmal je Wort normalisieren statt je Wortfolge (Laufzeit).

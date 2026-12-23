@@ -6,6 +6,7 @@ Ausfuehren: python3 -m unittest discover -s tools/tests
 import codecs
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -432,6 +433,43 @@ class TestKodierungen(Basis):
         code, out, _ = starte(leak_check, ["--root", self.root, "--names", self.namen])
         self.assertEqual(code, 1)
         self.assertEqual(sorted(out.splitlines()), ["gemischt.txt:2", "gemischt_gross.txt:2"])
+
+
+class TestUnicodeEscapes(Basis):
+    def setUp(self):
+        super().setUp()
+        schreibe(self.namen, "J\u00f6rgo Bl\u00fcmquast\nZorbo\U00020000\nJean-Luc Pfefferm\u00fchl\n")
+        code, _, _ = starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.assertEqual(code, 0)
+
+    def pruefe_beide(self):
+        """Laeuft mit --names und --hashes und liefert die gemeinsame Ausgabe."""
+        a = starte(leak_check, ["--names", self.namen, "--root", self.root])
+        b = starte(leak_check, ["--hashes", self.hashes, "--salt", self.salt, "--root", self.root])
+        self.assertEqual(a[:2], b[:2])
+        return a[0], a[1].splitlines()
+
+    def test_json_dump_meldet_richtige_zeile(self):
+        inhalt = json.dumps({"a": 1, "name": "J\u00f6rgo Bl\u00fcmquast"}, indent=2)
+        self.assertIn(r"J\u00f6rgo", inhalt)
+        self.datei("daten.json", inhalt)
+        self.assertEqual(self.pruefe_beide(), (1, ["daten.json:3"]))
+
+    def test_surrogatpaar_und_grosse_hex_ziffern(self):
+        self.datei("a.cs", 'x\n"Zorbo\\uD840\\uDC00"\n"J\\u00F6rgo Bl\\u00FCmquast"\n')
+        self.assertEqual(self.pruefe_beide(), (1, ["a.cs:2", "a.cs:3"]))
+
+    def test_nfd_und_typografischer_bindestrich_als_escape(self):
+        self.datei("a.gd", '"Jo\\u0308rgo Blu\\u0308mquast"\n"Jean\\u2010Luc Pfefferm\\u00fchl"\n')
+        self.assertEqual(self.pruefe_beide(), (1, ["a.gd:1", "a.gd:2"]))
+
+    def test_escapter_zeilenumbruch_verschiebt_keine_zeile(self):
+        self.datei("a.json", '"a\\u000ab\\u000a"\n"J\\u00f6rgo\\u000aBl\\u00fcmquast"\n')
+        self.assertEqual(self.pruefe_beide(), (1, ["a.json:2"]))
+
+    def test_einzelne_surrogate_brechen_nicht_ab(self):
+        self.datei("a.json", '"\\udc00 \\ud800"\n"J\\u00f6rgo Bl\\u00fcmquast\\ud800"\n"\\ud800\\u0041"\n')
+        self.assertEqual(self.pruefe_beide(), (1, ["a.json:2"]))
 
 
 class TestPfade(Basis):
