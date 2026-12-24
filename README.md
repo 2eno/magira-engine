@@ -103,8 +103,8 @@ oder Hash-Liste, fehlerhafter Hash-Zeile oder `--root` ohne Verzeichnis).
   gelten als binär (außer Texte mit UTF-16/32-BOM); bei Dateien über 5 MB zählen dafür die
   ersten 8 KB. Der Inhalt von `.uid` wird nicht geprüft, `game/addons` gar nicht.
 - **Dateiliste:** In einem Git-Arbeitsbaum versionierte Dateien (auch in `bin`/`obj`) und
-  unversionierte, nicht ignorierte Dateien. Ohne Git alle Dateien außer in `.git`, `.godot`,
-  `.mono`, `bin` und `obj`.
+  unversionierte, nicht ignorierte Dateien, ohne Git alle Dateien. Unversionierte Dateien und
+  Dateien ohne Git werden in `.git`, `.godot`, `.mono`, `bin` und `obj` übersprungen.
 - **Kodierungen:** UTF-8, UTF-16/32 mit BOM und Windows-1252 (Bytes, die kein gültiges UTF-8 sind).
   UTF-16/32 ohne BOM gilt wegen der NUL-Bytes als binär.
 - **Escapes:** `\uXXXX` (auch Surrogatpaare), z. B. aus `json.dump` oder C#-/GDScript-Strings,
