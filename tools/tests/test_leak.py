@@ -277,7 +277,7 @@ class TestLeakCheck(Basis):
         self.assertIn("FileNotFoundError", err)
 
     @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
-    def test_lesbares_verzeichnis_ist_fehler(self):
+    def test_unlesbares_verzeichnis_ist_fehler(self):
         """Ein nicht auflistbares Verzeichnis fuehrt zu exit 2 mit Warnung."""
         schreibe(self.namen, "Gibtsnichtname\n")
         ungeeignet = os.path.join(self.root, "vermutlich_lesbar")
@@ -314,6 +314,83 @@ class TestLeakCheck(Basis):
         self.unlesbare_datei("kaputt.txt")
         code, _, _ = self.check("--names", self.namen)
         self.assertEqual(code, 1)
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
+    def test_unlesbares_verzeichnis_mit_gelistetem_name_maskiert(self):
+        """Ein nicht auflistbares Verzeichnis, dessen Namen einen Suchbegriff enthält,
+        erscheint in der Warnung maskiert — nie im Klartext."""
+        ungeeignet = os.path.join(self.root, "Zorbo")
+        os.makedirs(ungeeignet)
+        os.chmod(ungeeignet, 0o000)
+        self.addCleanup(os.chmod, ungeeignet, 0o755)
+        schreibe(self.namen, "Gibtsnichtname\n")
+        code, out, err = self.check("--names", self.namen)
+        self.assertEqual(code, 2)
+        self.assertIn("***", err)
+        self.assertNotIn("Zorbo", err.lower())
+        self.assertNotIn("Zorbo", out)
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
+    def test_unlesbares_verzeichnis_hash_modus_maskiert(self):
+        """Dasselbe im --hashes-Modus: Verzeichnisname wird maskiert ausgegeben."""
+        ungeeignet = os.path.join(self.root, "Xantippa")
+        os.makedirs(ungeeignet)
+        os.chmod(ungeeignet, 0o000)
+        self.addCleanup(os.chmod, ungeeignet, 0o755)
+        schreibe(self.namen, "Xantippa\n")
+        starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        code, out, err = self.check("--hashes", self.hashes, "--salt", self.salt)
+        self.assertEqual(code, 2)
+        self.assertIn("***", err)
+        self.assertNotIn("Xantippa", err.lower())
+        self.assertNotIn("Xantippa", out)
+
+    @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+    def test_gestagte_datei_mit_leserfehler_ist_fehler(self):
+        """Eine gestagte Datei, bei der git show fehlschlaegt, fuehrt zu exit 2."""
+        for args in (["init", "-q"], ["add", "."]):
+            subprocess.run(["git", "-C", self.root] + args, check=True, capture_output=True)
+        self.datei("fehler.txt", "Nichts\n")
+        subprocess.run(["git", "-C", self.root, "add", "fehler.txt"], check=True, capture_output=True)
+        with mock.patch.object(leak_check, "_git") as mock_git:
+            from subprocess import CalledProcessError
+            mock_git.side_effect = CalledProcessError(1, "git", b"", b"fatal: error")
+            code, _, err = self.check("--names", self.namen, "--staged")
+        self.assertEqual(code, 2)
+        self.assertIn("fehler.txt", err)
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
+    def test_unlesbares_verzeichnis_mehrere_pfade_maskiert(self):
+        """Ein nicht auflistbares Verzeichnis mit einem Namen, der sich ueber
+        mehrere Pfadsegmente erstreckt, wird in der Warnung maskiert ausgegeben."""
+        os.makedirs(os.path.join(self.root, "x"))
+        ungeeignet = os.path.join(self.root, "x", "brunhilde_quarzfeld")
+        os.makedirs(ungeeignet)
+        os.chmod(ungeeignet, 0o000)
+        self.addCleanup(os.chmod, ungeeignet, 0o755)
+        schreibe(self.namen, "Gibtsnichtname\n")
+        code, out, err = self.check("--names", self.namen)
+        self.assertEqual(code, 2)
+        self.assertIn("***", err)
+        self.assertNotIn("brunhilde", err.lower())
+        self.assertNotIn("quarzfeld", err.lower())
+        self.assertNotIn("brunhilde", out)
+        self.assertNotIn("quarzfeld", out)
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
+    def test_unlesbares_verzeichnis_mit_staged_ist_fehler(self):
+        """Ein nicht auflistbares Unterverzeichnis mit --staged fuehrt zu exit 2."""
+        ungeeignet = os.path.join(self.root, "vermutlich_lesbar_3")
+        os.makedirs(ungeeignet)
+        os.chmod(ungeeignet, 0o000)
+        self.addCleanup(os.chmod, ungeeignet, 0o755)
+        self.datei("sauber.txt", "Inhalt\n")
+        for args in (["init", "-q"], ["add", "."]):
+            subprocess.run(["git", "-C", self.root] + args, check=True, capture_output=True)
+        code, _, err = self.check("--names", self.namen, "--staged")
+        self.assertEqual(code, 2)
+        self.assertIn("vermutlich_lesbar_3", err)
+        self.assertIn("PermissionError", err)
 
     def test_eingabedateien_im_baum_werden_uebersprungen(self):
         namen_im_repo = os.path.join(self.root, "namen.txt")
