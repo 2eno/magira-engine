@@ -25,7 +25,9 @@ aufgeloesten \\uXXXX-Escapes (z. B. aus json.dump) und XML-/HTML-Zeichenreferenz
 (z. B. "&#228;", "&apos;") geprueft.
 
 Geprueft werden auch die Datei- und Verzeichnisnamen all dieser Dateien,
-unabhaengig von Endung und Inhalt (auch bei .uid).
+unabhaengig von Endung und Inhalt (auch bei .uid). Symlinks werden nicht verfolgt;
+geprueft wird stattdessen ihr Zieltext, ebenfalls unabhaengig von der Endung, weil
+Git genau diesen Text speichert.
 
 Ausgabe pro Treffer nur "Datei:Zeile" bzw. "Datei: Name im Pfad" - ohne das Wort,
 weil die Ausgabe auch in Logs oder bei einer KI landen kann. Pfadteile mit einem
@@ -97,7 +99,7 @@ def dateien_im_baum(root, praefix=""):
             u for u in unterordner
             if u not in IGNORIERTE_ORDNER and not ist_ausgeschlossen(rel_ordner + u + "/x")
         )
-        # os.walk folgt Verzeichnis-Symlinks nicht; ihr Name wird trotzdem geprueft.
+        # os.walk folgt Verzeichnis-Symlinks nicht; Name und Zieltext werden trotzdem geprueft.
         links = [u for u in unterordner if os.path.islink(os.path.join(ordner, u))]
         for name in sorted(dateien + links):
             rel = rel_ordner + name
@@ -138,7 +140,7 @@ def zu_pruefende_dateien(root):
             continue
         pfad = os.path.join(root, rel)
         # Submodul oder eingebettetes Repo. Symlinks auf Ordner nicht verfolgen,
-        # nur ihr Name wird geprueft.
+        # nur ihr Name und ihr Zieltext werden geprueft.
         if os.path.isdir(pfad) and not os.path.islink(pfad):
             yield from dateien_im_baum(root, rel)
             continue
@@ -157,9 +159,28 @@ def gestagte_dateien(root):
             yield rel
 
 
+def _hat_index_modus(root, rel, modus):
+    return _git(root, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", rel).startswith(modus + b" ")
+
+
 def ist_gitlink(root, rel):
     """Ist der Index-Eintrag ein Submodul (Modus 160000)?"""
-    return _git(root, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", rel).startswith(b"160000 ")
+    return _hat_index_modus(root, rel, b"160000")
+
+
+def ist_symlink(root, rel, staged):
+    if staged:
+        return _hat_index_modus(root, rel, b"120000")
+    return os.path.islink(os.path.join(root, rel))
+
+
+def lies_linkziel(root, rel, staged):
+    """Zieltext eines Symlinks, so wie Git ihn speichert."""
+    if staged:
+        daten = _git(root, "show", ":./" + rel)
+    else:
+        daten = os.fsencode(os.readlink(os.path.join(root, rel)))
+    return daten.decode("utf-8", "leak_cp1252")
 
 
 def erkenne_kodierung(anfang):
@@ -382,18 +403,20 @@ def main(argv=None):
                 treffer_gesamt += 1
 
         treffer = []
-        voll = os.path.join(root, rel)
-        verzeichnis_link = not args.staged and os.path.isdir(voll)
-        if ist_textdatei(rel) and not verzeichnis_link and os.path.realpath(voll) not in eigene:
-            try:
+        try:
+            if ist_symlink(root, rel, args.staged):
+                text = lies_linkziel(root, rel, args.staged)
+            elif ist_textdatei(rel) and os.path.realpath(os.path.join(root, rel)) not in eigene:
                 text = lies_datei(root, rel, args.staged)
-                if isinstance(text, str) and len(text) <= MAX_GANZ_BYTES:
-                    treffer = pruefer.pruefe_text(text)
-                elif text is not None:
-                    treffer = pruefe_gross(pruefer, text)
-            except (OSError, subprocess.CalledProcessError) as e:
-                print("Warnung: %s nicht lesbar (%s)" % (anzeige, e.__class__.__name__), file=sys.stderr)
-                nicht_lesbar += 1
+            else:
+                text = None
+            if isinstance(text, str) and len(text) <= MAX_GANZ_BYTES:
+                treffer = pruefer.pruefe_text(text)
+            elif text is not None:
+                treffer = pruefe_gross(pruefer, text)
+        except (OSError, subprocess.CalledProcessError) as e:
+            print("Warnung: %s nicht lesbar (%s)" % (anzeige, e.__class__.__name__), file=sys.stderr)
+            nicht_lesbar += 1
         if not treffer:
             dateien_mit_treffern += bool(pfad_woerter)
             continue
