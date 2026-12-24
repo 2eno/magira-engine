@@ -8,6 +8,11 @@
 Mit --message DATEI wird statt des Verzeichnisbaums nur eine Commit-Nachricht
 geprueft (fuer den commit-msg-Hook).
 
+Geprueft wird der Inhalt jeder Datei ohne NUL-Byte (mit UTF-16/32-BOM auch trotz
+NUL-Bytes), ausser .uid; game/addons bleibt ganz aussen vor. In einem
+Git-Arbeitsbaum sind das die versionierten und die nicht ignorierten
+unversionierten Dateien, sonst alle ausser in .git, .godot, .mono, bin und obj.
+
 Aus jedem Text werden alle Wortfolgen aus 1 bis 4 Woertern gebildet, normalisiert
 (NFC, Kleinschreibung, Leerraum) und mit der Liste bzw. den Hashes verglichen.
 Woerter werden auf zwei Arten gebildet: mit Bindestrich/Apostroph als ein Wort
@@ -18,8 +23,8 @@ Benachbarte Buchstabenfolgen werden mit Leerzeichen, '-' und "'" verbunden
 gelten auch als "'" bzw. "-". Zusaetzlich zum Originaltext wird eine Fassung mit
 aufgeloesten \\uXXXX-Escapes geprueft (z. B. aus json.dump).
 
-Geprueft werden auch die Datei- und Verzeichnisnamen aller nicht ignorierten
-Dateien, unabhaengig von Endung und Inhalt.
+Geprueft werden auch die Datei- und Verzeichnisnamen all dieser Dateien,
+unabhaengig von Endung und Inhalt (auch bei .uid).
 
 Ausgabe pro Treffer nur "Datei:Zeile" bzw. "Datei: Name im Pfad" - ohne das Wort,
 weil die Ausgabe auch in Logs oder bei einer KI landen kann. Pfadteile mit einem
@@ -41,25 +46,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from leak_common import hash_name, kandidaten, lies_hashes, lies_liste, lies_salt  # noqa: E402
 
-# .svg (XML mit Text/Metadaten) und .import (Textkonfig mit Quellpfaden) werden geprueft.
-# .uid enthaelt nur eine technische ID und bleibt ausgelassen; Binaerdateien
-# (auch mit Textendung) erkennt lies_datei an NUL-Bytes und ueberspringt sie.
-# Ausnahme: Mit UTF-16/32-BOM gilt eine Datei trotz NUL-Bytes als Text. Ohne BOM
-# wird UTF-8 gelesen; ungueltige Bytes werden als Windows-1252 gedeutet.
-# Dateien ohne Endung (LICENSE, scripts/pre-commit) und Dotfiles (.editorconfig,
-# .gitattributes) werden ebenfalls als Text geprueft.
-ENDUNGEN = {
-    ".gd", ".cs", ".md", ".json", ".tres", ".tscn", ".cfg", ".txt", ".py", ".yml", ".yaml",
-    ".svg", ".import",
-    ".gdshader", ".gdshaderinc", ".csproj", ".props", ".sln", ".sh", ".toml", ".ini", ".xml",
-    ".html", ".csv", ".po",
-}
 # Dateien ueber dieser Groesse werden blockweise geprueft statt komplett geladen.
 MAX_GANZ_BYTES = 5 * 1024 * 1024
 BLOCK_BYTES = 1024 * 1024
 UEBERLAPP_ZEILEN = 3  # Wortfolgen (max. 4 Woerter) duerfen ueber Zeilenumbrueche gehen
 SCHERE = " ------------------------ >8 ------------------------"  # nach dem Kommentarzeichen
-IGNORIERTE_ORDNER = {".git", ".godot", ".mono", "bin", "obj"}
+# Jede Datei gilt als Text, unabhaengig von der Endung; Binaerdateien erkennt
+# lies_datei an NUL-Bytes. Ausgenommen sind nur der Inhalt von .uid (enthaelt
+# nur eine technische ID) und fremde Addons.
+# Ausnahme: Mit UTF-16/32-BOM gilt eine Datei trotz NUL-Bytes als Text. Ohne BOM
+# wird UTF-8 gelesen; ungueltige Bytes werden als Windows-1252 gedeutet.
+IGNORIERTE_ENDUNGEN = {".uid"}
 IGNORIERTE_PFADE = {"game/addons"}
 # UTF-32 zuerst: die UTF-32-LE-BOM beginnt mit der UTF-16-LE-BOM.
 BOMS = (
@@ -76,33 +73,34 @@ def _als_cp1252(fehler):
 
 codecs.register_error("leak_cp1252", _als_cp1252)
 
+# Nur ohne Git-Arbeitsbaum: Dort sagt keine .gitignore, was Build-Ausgabe ist.
+IGNORIERTE_ORDNER = {".git", ".godot", ".mono", "bin", "obj"}
 
-def ist_ignoriert(relpfad):
+
+def ist_ausgeschlossen(relpfad):
     """relpfad mit '/' als Trenner, relativ zu --root."""
-    teile = relpfad.split("/")
-    if any(t in IGNORIERTE_ORDNER for t in teile[:-1]):
-        return True
     return any(relpfad == p or relpfad.startswith(p + "/") for p in IGNORIERTE_PFADE)
 
 
 def ist_textdatei(relpfad):
-    endung = os.path.splitext(os.path.basename(relpfad))[1].lower()
-    return endung == "" or endung in ENDUNGEN
+    """Ob der Inhalt geprueft wird (der Name wird immer geprueft)."""
+    return os.path.splitext(relpfad)[1].lower() not in IGNORIERTE_ENDUNGEN
 
 
-def dateien_im_baum(root):
-    for ordner, unterordner, dateien in os.walk(root):
+def dateien_im_baum(root, praefix=""):
+    """Alle Dateien unter root/praefix, ohne Git."""
+    for ordner, unterordner, dateien in os.walk(os.path.join(root, praefix)):
         rel_ordner = os.path.relpath(ordner, root).replace(os.sep, "/")
         rel_ordner = "" if rel_ordner == "." else rel_ordner + "/"
         unterordner[:] = sorted(
             u for u in unterordner
-            if u not in IGNORIERTE_ORDNER and not ist_ignoriert(rel_ordner + u + "/x")
+            if u not in IGNORIERTE_ORDNER and not ist_ausgeschlossen(rel_ordner + u + "/x")
         )
         # os.walk folgt Verzeichnis-Symlinks nicht; ihr Name wird trotzdem geprueft.
         links = [u for u in unterordner if os.path.islink(os.path.join(ordner, u))]
         for name in sorted(dateien + links):
             rel = rel_ordner + name
-            if not ist_ignoriert(rel):
+            if not ist_ausgeschlossen(rel):
                 yield rel
 
 
@@ -110,10 +108,51 @@ def _git(root, *args):
     return subprocess.run(["git", "-C", root] + list(args), check=True, capture_output=True).stdout
 
 
+def _git_pfade(root, *args):
+    return _git(root, *args).decode("utf-8", "surrogateescape").split("\0")
+
+
+def git_dateien(root):
+    """Versionierte und unversionierte, nicht ignorierte Dateien unter root.
+    None, wenn root in keinem Git-Arbeitsbaum liegt (oder Git fehlt)."""
+    try:
+        if _git(root, "rev-parse", "--is-inside-work-tree").strip() != b"true":
+            return None
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return sorted(set(filter(None, _git_pfade(
+        root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"))))
+
+
+def zu_pruefende_dateien(root):
+    dateien = git_dateien(root)
+    # Leer auch dann, wenn root selbst von einem aeusseren Repo ignoriert wird:
+    # dann nicht stillschweigend nichts pruefen.
+    if not dateien:
+        yield from dateien_im_baum(root)
+        return
+    for rel in dateien:
+        rel = rel.rstrip("/")  # eingebettete Repos meldet Git als "ordner/"
+        if ist_ausgeschlossen(rel):
+            continue
+        pfad = os.path.join(root, rel)
+        # Submodul oder eingebettetes Repo. Symlinks auf Ordner nicht verfolgen,
+        # nur ihr Name wird geprueft.
+        if os.path.isdir(pfad) and not os.path.islink(pfad):
+            yield from dateien_im_baum(root, rel)
+            continue
+        try:
+            os.lstat(pfad)
+        except (FileNotFoundError, NotADirectoryError):
+            continue  # versioniert, aber im Arbeitsbaum geloescht
+        except OSError:
+            pass  # lies_datei meldet die Datei als nicht lesbar
+        yield rel
+
+
 def gestagte_dateien(root):
-    ausgabe = _git(root, "diff", "--cached", "--name-only", "--diff-filter=ACMRT", "--relative", "-z")
-    for rel in ausgabe.decode("utf-8", "surrogateescape").split("\0"):
-        if rel and not ist_ignoriert(rel):
+    for rel in _git_pfade(root, "diff", "--cached", "--name-only", "--diff-filter=ACMRT", "--relative", "-z"):
+        if rel and not ist_ausgeschlossen(rel):
             yield rel
 
 
@@ -320,7 +359,7 @@ def main(argv=None):
     eigene = {os.path.realpath(p) for p in (args.names, args.hashes, args.salt, args.ignore) if p}
 
     try:
-        dateien = list(gestagte_dateien(root) if args.staged else dateien_im_baum(root))
+        dateien = list(gestagte_dateien(root) if args.staged else zu_pruefende_dateien(root))
     except (OSError, subprocess.CalledProcessError) as e:
         # Ohne str(e): die Meldung enthielte den Pfad.
         print("Fehler beim Auflisten der Dateien (%s)" % e.__class__.__name__, file=sys.stderr)

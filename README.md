@@ -97,10 +97,14 @@ Pfadteile werden in allen Meldungen durch `***` ersetzt (z. B. `art/***/icon.png
 **Exit-Code:** 0 = keine Treffer, 1 = Treffer gefunden, 2 = Fehler (auch bei leerer Namens-
 oder Hash-Liste, fehlerhafter Hash-Zeile oder `--root` ohne Verzeichnis).
 
-- **Pfade:** Die Namen aller nicht ignorierten Dateien und ihrer Verzeichnisse werden
-  geprüft, auch bei Binärdateien und anderen Endungen.
-- **Inhalt geprüft:** `.gd .cs .md .json .tres .tscn .cfg .txt .py .yml .yaml .svg .import`.
-  Nicht geprüft: `.uid`, Binärdateien (NUL-Byte), `game/addons`, `.git`, `.godot`, `.mono`, `bin`, `obj`.
+- **Pfade:** Die Namen aller geprüften Dateien und ihrer Verzeichnisse werden
+  geprüft, auch bei Binärdateien und `.uid`.
+- **Inhalt geprüft:** jede Datei ohne NUL-Byte, unabhängig von der Endung. Dateien mit NUL-Byte
+  gelten als binär (außer Texte mit UTF-16/32-BOM); bei Dateien über 5 MB zählen dafür die
+  ersten 8 KB. Der Inhalt von `.uid` wird nicht geprüft, `game/addons` gar nicht.
+- **Dateiliste:** In einem Git-Arbeitsbaum versionierte Dateien (auch in `bin`/`obj`) und
+  unversionierte, nicht ignorierte Dateien. Ohne Git alle Dateien außer in `.git`, `.godot`,
+  `.mono`, `bin` und `obj`.
 - **Kodierungen:** UTF-8, UTF-16/32 mit BOM und Windows-1252 (Bytes, die kein gültiges UTF-8 sind).
   UTF-16/32 ohne BOM gilt wegen der NUL-Bytes als binär.
 - **Escapes:** `\uXXXX` (auch Surrogatpaare), z. B. aus `json.dump` oder C#-/GDScript-Strings,
