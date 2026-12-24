@@ -20,8 +20,9 @@ Woerter werden auf zwei Arten gebildet: mit Bindestrich/Apostroph als ein Wort
 CamelCase-Grenzen geteilt ("npc_MaxMuster" -> "npc", "max", "muster").
 Benachbarte Buchstabenfolgen werden mit Leerzeichen, '-' und "'" verbunden
 ("jean_luc" trifft "Jean-Luc"); typografische Apostrophe und Unicode-Bindestriche
-gelten auch als "'" bzw. "-". Zusaetzlich zum Originaltext wird eine Fassung mit
-aufgeloesten \\uXXXX-Escapes geprueft (z. B. aus json.dump).
+gelten auch als "'" bzw. "-". Zusaetzlich zum Originaltext werden Fassungen mit
+aufgeloesten \\uXXXX-Escapes (z. B. aus json.dump) und XML-/HTML-Zeichenreferenzen
+(z. B. "&#228;", "&apos;") geprueft.
 
 Geprueft werden auch die Datei- und Verzeichnisnamen all dieser Dateien,
 unabhaengig von Endung und Inhalt (auch bei .uid).
