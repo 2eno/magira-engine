@@ -703,6 +703,29 @@ class TestGitBaum(Basis):
         code, zeilen, _ = self.check()
         self.assertEqual((code, zeilen), (1, ["docs/bin/notes.md:1", "obj/a.txt:1"]))
 
+    def test_versionierte_datei_in_tools_bin_mit_und_ohne_staged(self):
+        self.datei("tools/bin/x.py", "# Zorbo\n")
+        self.git("add", ".")
+        for extra in ([], ["--staged"]):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.check(*extra)[:2], (1, ["tools/bin/x.py:1"]))
+
+    def test_name_im_pfad_unter_obj_mit_und_ohne_staged(self):
+        self.datei("game/data/obj/Zorbo.json", "{}\n")
+        self.git("add", ".")
+        for extra in ([], ["--staged"]):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.check(*extra)[:2], (1, ["game/data/obj/***: Name im Pfad"]))
+
+    def test_unversionierte_build_ausgabe_wird_uebersprungen(self):
+        # Ohne .gitignore; versionierte Dateien in denselben Ordnern zaehlen trotzdem.
+        self.datei("tools/bin/x.py", "# Zorbo\n")
+        self.git("add", ".")
+        self.datei("tools/bin/out.txt", "Zorbo\n")
+        self.datei("src/obj/Zorbo/a.json", "{}\n")
+        self.datei("bin", "Zorbo\n")  # Datei, kein Ordner
+        self.assertEqual(self.check()[:2], (1, ["bin:1", "tools/bin/x.py:1"]))
+
     def test_ignoriertes_wird_nicht_geprueft_unversioniertes_schon(self):
         self.datei(".gitignore", "build/\n*.log\n")
         self.datei("build/out.txt", "Zorbo\n")

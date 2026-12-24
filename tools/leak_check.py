@@ -10,8 +10,9 @@ geprueft (fuer den commit-msg-Hook).
 
 Geprueft wird der Inhalt jeder Datei ohne NUL-Byte (mit UTF-16/32-BOM auch trotz
 NUL-Bytes), ausser .uid; game/addons bleibt ganz aussen vor. In einem
-Git-Arbeitsbaum sind das die versionierten und die nicht ignorierten
-unversionierten Dateien, sonst alle ausser in .git, .godot, .mono, bin und obj.
+Git-Arbeitsbaum sind das alle versionierten Dateien und die nicht ignorierten
+unversionierten, sonst alle Dateien. Unversionierte Dateien und Dateien ohne Git
+werden in .git, .godot, .mono, bin und obj uebersprungen.
 
 Aus jedem Text werden alle Wortfolgen aus 1 bis 4 Woertern gebildet, normalisiert
 (NFC, Kleinschreibung, Leerraum) und mit der Liste bzw. den Hashes verglichen.
@@ -73,7 +74,7 @@ def _als_cp1252(fehler):
 
 codecs.register_error("leak_cp1252", _als_cp1252)
 
-# Nur ohne Git-Arbeitsbaum: Dort sagt keine .gitignore, was Build-Ausgabe ist.
+# Build-Ausgabe. Gilt nie fuer versionierte oder gestagte Dateien.
 IGNORIERTE_ORDNER = {".git", ".godot", ".mono", "bin", "obj"}
 
 
@@ -113,15 +114,18 @@ def _git_pfade(root, *args):
 
 
 def git_dateien(root):
-    """Versionierte und unversionierte, nicht ignorierte Dateien unter root.
+    """Versionierte Dateien unter root, dazu unversionierte, die weder ignoriert
+    sind noch in IGNORIERTE_ORDNER liegen.
     None, wenn root in keinem Git-Arbeitsbaum liegt (oder Git fehlt)."""
     try:
         if _git(root, "rev-parse", "--is-inside-work-tree").strip() != b"true":
             return None
     except (OSError, subprocess.CalledProcessError):
         return None
-    return sorted(set(filter(None, _git_pfade(
-        root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"))))
+    versioniert = _git_pfade(root, "ls-files", "-z", "--cached")
+    unversioniert = _git_pfade(root, "ls-files", "-z", "--others", "--exclude-standard")
+    return sorted(set(filter(None, versioniert + [
+        rel for rel in unversioniert if IGNORIERTE_ORDNER.isdisjoint(rel.split("/")[:-1])])))
 
 
 def zu_pruefende_dateien(root):
