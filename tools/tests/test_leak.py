@@ -111,6 +111,20 @@ class Basis(unittest.TestCase):
     def datei(self, rel, inhalt, binaer=False):
         schreibe(os.path.join(self.root, rel), inhalt, binaer)
 
+    def unlesbare_datei(self, rel):
+        """Legt rel an; beim Lesen verhaelt sie sich wie eine inzwischen geloeschte Datei."""
+        self.datei(rel, "sauber\n")
+        original = leak_check.lies_datei
+
+        def lies_datei(root, pfad, staged):
+            if pfad == rel:
+                raise FileNotFoundError(2, "Fehler", os.path.join(root, pfad))
+            return original(root, pfad, staged)
+
+        patch = mock.patch.object(leak_check, "lies_datei", lies_datei)
+        patch.start()
+        self.addCleanup(patch.stop)
+
 
 class TestLeakHashes(Basis):
     def test_erzeugt_sortierte_hashes(self):
@@ -253,7 +267,7 @@ class TestLeakCheck(Basis):
 
     def test_unlesbare_datei_ist_fehler(self):
         schreibe(self.namen, "Gibtsnichtname\n")
-        os.symlink("gibt-es-nicht", os.path.join(self.root, "kaputt.txt"))
+        self.unlesbare_datei("kaputt.txt")
         code, out, err = self.check("--names", self.namen)
         self.assertEqual(code, 2)
         self.assertIn("kaputt.txt", err)
@@ -271,7 +285,7 @@ class TestLeakCheck(Basis):
         self.assertIn("PermissionError", err)
 
     def test_treffer_haben_vorrang_vor_unlesbar(self):
-        os.symlink("gibt-es-nicht", os.path.join(self.root, "kaputt.txt"))
+        self.unlesbare_datei("kaputt.txt")
         code, _, _ = self.check("--names", self.namen)
         self.assertEqual(code, 1)
 
@@ -525,8 +539,7 @@ class TestPfade(Basis):
         self.pruefe_maskiert(["***/a.gd: Name im Pfad", "***/a.gd:2"])
 
     def test_unlesbare_datei_unter_solchem_pfad(self):
-        os.makedirs(os.path.join(self.root, "Zorbo"))
-        os.symlink("gibt-es-nicht", os.path.join(self.root, "Zorbo", "kaputt.txt"))
+        self.unlesbare_datei("Zorbo/kaputt.txt")
         code, out, err = self.check()
         self.assertEqual((code, out), (1, ["***/kaputt.txt: Name im Pfad"]))
         self.assertIn("***/kaputt.txt nicht lesbar", err)
@@ -591,9 +604,6 @@ class TestPfadeStaged(TestPfade):
         self.datei("game/addons/Zorbo.gd", "sauber\n")
         self.datei("bin/Zorbo.dll", b"\0", binaer=True)
         self.pruefe_maskiert(["bin/***: Name im Pfad"])
-
-    # Nur im Arbeitsbaum moeglich: der Index enthaelt das Symlink-Ziel als Inhalt.
-    test_unlesbare_datei_unter_solchem_pfad = None
 
 
 @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
@@ -775,6 +785,90 @@ class TestGitBaum(Basis):
         self.datei("docs/bin/notes.md", "Zorbo\n")
         self.git("add", ".")
         self.assertEqual(self.check("--staged")[:2], (1, ["docs/bin/notes.md:1"]))
+
+
+@unittest.skipIf(os.name == "nt", "braucht Symlinks")
+class TestSymlinkZiele(Basis):
+    """Git speichert einen Symlink als Zieltext; genau der wird geprueft, nicht das Ziel."""
+
+    def link(self, rel, ziel):
+        os.symlink(ziel, os.path.join(self.root, rel))
+
+    def check(self, *extra):
+        return starte(leak_check, ["--root", self.root, "--names", self.namen] + list(extra))
+
+    def pruefe(self, erwartet):
+        code, out, err = self.check()
+        self.assertEqual((code, out.splitlines()), (1 if erwartet else 0, erwartet), err)
+        self.assertNotIn("zorbo", (out + err).lower())
+
+    def test_link_auf_datei(self):
+        schreibe(os.path.join(self.tmp, "Zorbo", "a.txt"), "sauber\n")
+        self.link("link.txt", "../Zorbo/a.txt")
+        self.pruefe(["link.txt:1"])
+
+    def test_link_auf_verzeichnis(self):
+        schreibe(os.path.join(self.tmp, "Zorbo", "a.txt"), "sauber\n")
+        self.link("link", "../Zorbo")
+        self.pruefe(["link:1"])
+
+    def test_kaputter_link(self):
+        self.link("link.txt", "../Zorbo/fehlt.txt")
+        self.pruefe(["link.txt:1"])
+
+    def test_link_mit_nicht_gepruefter_endung(self):
+        schreibe(os.path.join(self.tmp, "Zorbo", "a.uid"), "uid://abc\n")
+        self.link("link.uid", "../Zorbo/a.uid")
+        self.link("link.png", "../Zorbo/a.png")
+        self.pruefe(["link.png:1", "link.uid:1"])
+
+    def test_link_auf_eigene_eingabedatei(self):
+        self.namen = os.path.join(self.tmp, "Zorbo", "namen.txt")
+        schreibe(self.namen, ERFUNDENE_NAMEN)
+        self.link("link.txt", "../Zorbo/namen.txt")
+        self.pruefe(["link.txt:1"])
+
+    def test_ziel_in_cp1252(self):
+        self.link("link.txt", "../Pfeffermühl/Jean-Luc Pfeffermühl".encode("cp1252"))
+        self.pruefe(["link.txt:1"])
+
+    def test_link_wird_nicht_verfolgt(self):
+        schreibe(os.path.join(self.tmp, "aussen", "a.txt"), "Zorbo\n")
+        self.link("link.txt", "../aussen/a.txt")
+        self.pruefe([])
+
+    def test_kaputter_link_mit_sauberem_ziel_ist_kein_fehler(self):
+        self.link("link.txt", "gibt-es-nicht")
+        self.pruefe([])
+
+    def test_zeige_woerter(self):
+        self.link("link.txt", "../Zorbo/a.txt")
+        self.assertEqual(self.check("--zeige-woerter")[:2], (1, "link.txt:1: zorbo\n"))
+
+
+@unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+class TestSymlinkZieleGitBaum(TestSymlinkZiele):
+    """Dieselben Faelle in einem Git-Arbeitsbaum."""
+
+    def check(self, *extra):
+        for args in (["init", "-q"], ["add", "-A", "-f"]):
+            subprocess.run(["git", "-C", self.root] + args, check=True, capture_output=True)
+        return super().check(*extra)
+
+
+class TestSymlinkZieleStaged(TestSymlinkZieleGitBaum):
+    """Dieselben Faelle gegen den Git-Index."""
+
+    def check(self, *extra):
+        return super().check("--staged", *extra)
+
+    def test_index_zaehlt_nicht_der_arbeitsbaum(self):
+        self.link("link.uid", "../Zorbo/a.uid")
+        TestSymlinkZieleGitBaum.check(self)  # stagt den Link
+        os.remove(os.path.join(self.root, "link.uid"))
+        self.datei("link.uid", "uid://abc\n")
+        code, out, _ = starte(leak_check, ["--root", self.root, "--staged", "--names", self.namen])
+        self.assertEqual((code, out), (1, "link.uid:1\n"))
 
 
 class TestMessage(Basis):
