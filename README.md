@@ -19,15 +19,18 @@ Eine [Godot 4](https://godotengine.org/).NET-Spiel-Engine mit C#-Codebasis und G
 │   ├── addons/gut/        # GUT-Testframework (importiert)
 │   └── tests/             # GUT-Tests (.gd)
 ├── scripts/
+│   ├── check-messages     # Prüft Commit-Nachrichten und PR-Texte (CI)
 │   └── test.sh            # Startet alle Tests (dotnet, GUT, Python)
 ├── tools/
 │   ├── leak_check.py      # Sucht nach Namen in Quelldateien
 │   ├── leak_hashes.py     # Erstellt Hashes von Namen zur Leak-Prüfung
 │   └── leak_common.py     # Gemeinsame Funktionen
 ├── tools/tests/
+│   ├── test_check_messages.py  # Python-Tests für scripts/check-messages
 │   └── test_leak.py       # Python-Tests für die Leak-Tools
 └── .github/workflows/
-    └── ci.yml             # GitHub Actions CI
+    ├── ci.yml             # GitHub Actions CI (Tests)
+    └── leak-check.yml     # GitHub Actions Leak-Check
 ```
 
 ## Tests starten
@@ -111,10 +114,12 @@ oder Hash-Liste, fehlerhafter Hash-Zeile oder `--root` ohne Verzeichnis).
   Ausgegeben wird `COMMIT_EDITMSG:Zeile`. Auch `#`-Zeilen zählen (Git behält sie z. B.
   bei `commit -m`), also auch Branch- und Dateinamen im Kommentarblock des Editors;
   der Diff von `commit -v` zählt nicht. Die abgelehnte Nachricht bleibt in der von
-  `git rev-parse --git-path COMMIT_EDITMSG` genannten Datei. Die CI prüft
-  Commit-Nachrichten noch nicht.
+  `git rev-parse --git-path COMMIT_EDITMSG` genannten Datei.
 - **CI:** Job `leak-check` läuft, wenn die Repo-Secrets `LEAK_HASHES` (Dateiinhalt) und
   `LEAK_SALT` (Dateiinhalt) gesetzt sind, sonst wird er mit Hinweis übersprungen.
+  Er prüft den Dateibaum und über `scripts/check-messages` die Nachrichten aller Commits
+  des PRs bzw. Pushes sowie PR-Titel und -Text (auch nach deren Bearbeitung). Ausgegeben
+  wird `commit-SHA:Zeile`, `pr-title:Zeile` oder `pr-body:Zeile`.
 
 ## Lizenz
 
