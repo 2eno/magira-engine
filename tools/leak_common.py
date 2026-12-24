@@ -6,6 +6,7 @@ betreffen koennten, nennen hoechstens Dateien und Zeilennummern.
 
 import bisect
 import hashlib
+import html
 import re
 import unicodedata
 
@@ -33,6 +34,9 @@ _NACH_ASCII = str.maketrans({
 _ESCAPE = re.compile(
     r"\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})"
 )
+# XML-/HTML-Zeichenreferenzen (&#228; &#xE4; &auml;), nur mit Semikolon. Die Laenge
+# ist begrenzt, weil int() bei sehr langen Ziffernfolgen abbricht.
+_REFERENZ = re.compile(r"&(?:#[0-9]{1,32}|#[xX][0-9a-fA-F]{1,32}|[a-zA-Z][a-zA-Z0-9]{0,31});")
 
 
 def _escape_zeichen(treffer):
@@ -45,6 +49,11 @@ def _escape_zeichen(treffer):
     if code == 0x0A:
         return " "  # sonst verschieben sich die Zeilennummern
     return chr(code)
+
+
+def _referenz_zeichen(treffer):
+    # Zeilenumbruch -> Leerzeichen, sonst verschieben sich die Zeilennummern.
+    return html.unescape(treffer.group()).replace("\n", " ")
 
 
 def normalisiere(text):
@@ -137,12 +146,14 @@ def kandidaten(text, max_woerter=MAX_WOERTER):
     Reine Buchstabenfolgen werden mit Leerzeichen, '-' und "'" verbunden.
     Typografische Apostrophe und Bindestriche werden zusaetzlich zur
     Originalschreibweise auch als ASCII geprueft. Ebenso wird der Text mit
-    aufgeloesten \\uXXXX-Escapes zusaetzlich zum Original geprueft."""
+    aufgeloesten \\uXXXX-Escapes und/oder XML-/HTML-Zeichenreferenzen zusaetzlich
+    zum Original geprueft."""
     text = unicodedata.normalize("NFC", text)
-    # NFC erneut: Escapes koennen kombinierende Zeichen ergeben.
-    aufgeloest = unicodedata.normalize("NFC", _ESCAPE.sub(_escape_zeichen, text))
+    # NFC erneut: Escapes und Referenzen koennen kombinierende Zeichen ergeben.
+    fassungen = {text, unicodedata.normalize("NFC", _ESCAPE.sub(_escape_zeichen, text))}
+    fassungen |= {unicodedata.normalize("NFC", _REFERENZ.sub(_referenz_zeichen, t)) for t in fassungen}
     ergebnis = set()
-    for variante in {v for t in (text, aufgeloest) for v in (t, t.translate(_NACH_ASCII))}:
+    for variante in {v for t in fassungen for v in (t, t.translate(_NACH_ASCII))}:
         # Offsets gelten nur innerhalb der jeweiligen Variante.
         anfaenge = _zeilenanfaenge(variante)
         verbund, einfach = _token_folgen(variante)

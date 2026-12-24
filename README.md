@@ -109,6 +109,9 @@ oder Hash-Liste, fehlerhafter Hash-Zeile oder `--root` ohne Verzeichnis).
   UTF-16/32 ohne BOM gilt wegen der NUL-Bytes als binär.
 - **Escapes:** `\uXXXX` (auch Surrogatpaare), z. B. aus `json.dump` oder C#-/GDScript-Strings,
   wird zusätzlich aufgelöst geprüft; andere Escape-Formen (`\UXXXXXXXX`, `\xXX`) nicht.
+- **Zeichenreferenzen:** XML-/HTML-Referenzen, dezimal (`&#228;`), hexadezimal (`&#xE4;`) und
+  benannt (`&auml;`, `&apos;`), werden in allen Dateien zusätzlich aufgelöst geprüft; ohne
+  Semikolon (`&#228`), doppelt kodiert (`&amp;#228;`) oder in der DTD selbst definiert nicht.
 - **Große Dateien:** über 5 MB wird blockweise (~1 MB, 3 Zeilen Überlappung) geprüft,
   damit der Speicher begrenzt bleibt.
 - **Pre-Commit:** `cp scripts/pre-commit .git/hooks/pre-commit`; Pfade über `LEAK_HASHES`

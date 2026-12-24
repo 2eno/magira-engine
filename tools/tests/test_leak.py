@@ -448,10 +448,12 @@ class TestKodierungen(Basis):
         self.assertEqual(sorted(out.splitlines()), ["gemischt.txt:2", "gemischt_gross.txt:2"])
 
 
-class TestUnicodeEscapes(Basis):
+class EscapeBasis(Basis):
+    NAMEN = ""
+
     def setUp(self):
         super().setUp()
-        schreibe(self.namen, "J\u00f6rgo Bl\u00fcmquast\nZorbo\U00020000\nJean-Luc Pfefferm\u00fchl\n")
+        schreibe(self.namen, self.NAMEN)
         code, _, _ = starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
         self.assertEqual(code, 0)
 
@@ -461,6 +463,10 @@ class TestUnicodeEscapes(Basis):
         b = starte(leak_check, ["--hashes", self.hashes, "--salt", self.salt, "--root", self.root])
         self.assertEqual(a[:2], b[:2])
         return a[0], a[1].splitlines()
+
+
+class TestUnicodeEscapes(EscapeBasis):
+    NAMEN = "J\u00f6rgo Bl\u00fcmquast\nZorbo\U00020000\nJean-Luc Pfefferm\u00fchl\n"
 
     def test_json_dump_meldet_richtige_zeile(self):
         inhalt = json.dumps({"a": 1, "name": "J\u00f6rgo Bl\u00fcmquast"}, indent=2)
@@ -483,6 +489,39 @@ class TestUnicodeEscapes(Basis):
     def test_einzelne_surrogate_brechen_nicht_ab(self):
         self.datei("a.json", '"\\udc00 \\ud800"\n"J\\u00f6rgo Bl\\u00fcmquast\\ud800"\n"\\ud800\\u0041"\n')
         self.assertEqual(self.pruefe_beide(), (1, ["a.json:2"]))
+
+
+class TestZeichenreferenzen(EscapeBasis):
+    NAMEN = "Zorbl\u00e4x\nO'Quarzen\nBrunhilde Quarzfeld\n"
+
+    def test_dezimal(self):
+        self.datei("a.svg", "<svg>\n<t>Zorbl&#228;x</t>\n<t>O&#39;Quarzen</t>\n<t>Brunhilde&#32;Quarzfeld</t>\n</svg>\n")
+        self.assertEqual(self.pruefe_beide(), (1, ["a.svg:2", "a.svg:3", "a.svg:4"]))
+
+    def test_hexadezimal(self):
+        self.datei("a.xml", "<a>\nZorbl&#xE4;x\nZorbl&#X00e4;x\nO&#x2019;Quarzen\n</a>\n")
+        self.assertEqual(self.pruefe_beide(), (1, ["a.xml:2", "a.xml:3", "a.xml:4"]))
+
+    def test_benannt(self):
+        self.datei("a.html", "<p>\nO&apos;Quarzen\nZorbl&auml;x\nBrunhilde&nbsp;Quarzfeld\n</p>\n")
+        self.assertEqual(self.pruefe_beide(), (1, ["a.html:2", "a.html:3", "a.html:4"]))
+
+    def test_kombinierendes_zeichen(self):
+        self.datei("a.xml", "x\nZorbla&#776;x\n")
+        self.assertEqual(self.pruefe_beide(), (1, ["a.xml:2"]))
+
+    def test_zeilenumbruch_als_referenz_verschiebt_keine_zeile(self):
+        self.datei("a.xml", "a&#10;b&#xA;c&NewLine;d\nBrunhilde&#10;Quarzfeld\nx\nZorbl&#228;x\n")
+        self.assertEqual(self.pruefe_beide(), (1, ["a.xml:2", "a.xml:4"]))
+
+    def test_referenz_mit_escaptem_und_zeichen(self):
+        # Manche JSON-Serialisierer schreiben "&" als \u0026.
+        self.datei("a.json", '{\n"a": "Zorbl\\u0026#228;x"\n}\n')
+        self.assertEqual(self.pruefe_beide(), (1, ["a.json:2"]))
+
+    def test_ungueltige_referenzen_brechen_nicht_ab(self):
+        self.datei("a.xml", "&#xD800; &#0; &#x110000; &gibtesnicht; &#%s;\nZorbl&#228;x\n" % ("9" * 5000))
+        self.assertEqual(self.pruefe_beide(), (1, ["a.xml:2"]))
 
 
 class TestPfade(Basis):
