@@ -102,6 +102,15 @@ class CheckMessagesTest(unittest.TestCase):
         open(self.namen, "w").close()
         self.assertEqual(self.pruefe(NULL_SHA, self.base).returncode, 2)
 
+    def test_workflow_gibt_pr_texte_nicht_aus(self):
+        # Actions schreibt env-Werte und eingesetzte Ausdruecke im Klartext ins Log.
+        with open(os.path.join(ROOT, ".github", "workflows", "leak-check.yml"),
+                  encoding="utf-8") as f:
+            workflow = f.read()
+        self.assertNotRegex(workflow, r"\$\{\{[^}]*\.(title|body)\b")
+        self.assertNotIn("GITHUB_ENV", workflow)
+        self.assertNotRegex(workflow, r"set -\w*x")
+
 
 if __name__ == "__main__":
     unittest.main()
