@@ -6,7 +6,8 @@
 Pro Name wird sha256(salt + normalisierter_name) geschrieben (hex, eine Zeile
 pro Hash, sortiert und ohne Duplikate, damit die Reihenfolge der Liste nicht
 durchsickert). Normalisierung: Unicode NFC, Kleinschreibung, Leerraum zu einem
-Leerzeichen zusammengefasst. Leere Zeilen und Zeilen mit '#' werden uebersprungen.
+Leerzeichen zusammengefasst, typografische Apostrophe und Bindestriche zu ASCII.
+Leere Zeilen und Zeilen mit '#' werden uebersprungen.
 Mehrteilige Namen bekommen einen zweiten Hash fuer die Zusammenschreibung
 ("Max Mustermann" -> "maxmustermann"), wenn diese mindestens 6 Buchstaben hat.
 
@@ -23,7 +24,7 @@ from leak_common import (  # noqa: E402
     MAX_WOERTER, hash_name, ist_auffindbar, lies_liste, lies_salt, mit_zusammenschreibung,
 )
 
-KOPFZEILE = "# leak_hashes v1: sha256(salt + name), name normalisiert (NFC, lower, Leerraum)\n"
+KOPFZEILE = "# leak_hashes v1: sha256(salt + name), name normalisiert (NFC, lower, Leerraum, ASCII-Trenner)\n"
 
 
 def erzeuge_hashes(namen, salt):

@@ -58,7 +58,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from leak_common import (  # noqa: E402
-    hash_name, kandidaten, lies_hashes, lies_liste, lies_salt, mit_zusammenschreibung,
+    hash_name, kandidaten, lies_hashes, lies_liste, lies_salt, mit_zusammenschreibung, nach_ascii,
 )
 
 # Dateien ueber dieser Groesse werden blockweise geprueft statt komplett geladen.
@@ -303,7 +303,9 @@ class Pruefer:
         self._cache = {}
 
     def ist_treffer(self, wortfolge):
-        if wortfolge in self.erlaubt:
+        # Die Liste ist schon ASCII (lies_liste); aeltere Hash-Dateien koennen aber
+        # noch die typografische Schreibweise treffen.
+        if nach_ascii(wortfolge) in self.erlaubt:
             return False
         ergebnis = self._cache.get(wortfolge)
         if ergebnis is None:

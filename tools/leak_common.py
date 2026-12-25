@@ -67,6 +67,11 @@ def normalisiere(text):
     return " ".join(text.split())
 
 
+def nach_ascii(text):
+    """Typografische Apostrophe und Unicode-Bindestriche durch "'" und '-' ersetzen."""
+    return text.translate(_NACH_ASCII)
+
+
 def lies_salt(pfad):
     with open(pfad, "rb") as f:
         salt = f.read().strip()
@@ -81,13 +86,14 @@ def hash_name(salt, normalisierter_name):
 
 def lies_liste(pfad):
     """Liefert (zeilennummer, normalisierter_eintrag) fuer jede nicht-leere,
-    nicht auskommentierte Zeile."""
+    nicht auskommentierte Zeile. Typografische Apostrophe und Bindestriche werden
+    zu ASCII, weil der Text immer auch in dieser Fassung geprueft wird."""
     eintraege = []
     with open(pfad, encoding="utf-8-sig") as f:
         for nr, zeile in enumerate(f, 1):
             if zeile.lstrip().startswith("#"):
                 continue
-            norm = normalisiere(zeile)
+            norm = nach_ascii(normalisiere(zeile))
             if norm:
                 eintraege.append((nr, norm))
     return eintraege
@@ -156,7 +162,7 @@ def kandidaten(text, max_woerter=MAX_WOERTER):
     fassungen = {text, unicodedata.normalize("NFC", _ESCAPE.sub(_escape_zeichen, text))}
     fassungen |= {unicodedata.normalize("NFC", _REFERENZ.sub(_referenz_zeichen, t)) for t in fassungen}
     ergebnis = set()
-    for variante in {v for t in fassungen for v in (t, t.translate(_NACH_ASCII))}:
+    for variante in {v for t in fassungen for v in (t, nach_ascii(t))}:
         # Offsets gelten nur innerhalb der jeweiligen Variante.
         anfaenge = _zeilenanfaenge(variante)
         verbund, einfach = _token_folgen(variante)
