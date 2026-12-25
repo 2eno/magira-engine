@@ -40,6 +40,8 @@ jobs:
             echo "::notice::Leak-Check übersprungen: Secrets LEAK_HASHES und LEAK_SALT nicht gesetzt."
             exit 0
           fi
+          # Der Checkout enthält nur LFS-Zeiger; geprüft wird der JSON-Chunk der Modelle.
+          git lfs pull --include="*.glb"
           dir="$(mktemp -d)"
           printf '%s\n' "$LEAK_HASHES" > "$dir/namen.hashes"
           printf '%s' "$LEAK_SALT" > "$dir/salt.txt"
