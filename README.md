@@ -113,6 +113,15 @@ oder Hash-Liste, fehlerhafter Hash-Zeile oder `--root` ohne Verzeichnis).
 - **Zeichenreferenzen:** XML-/HTML-Referenzen, dezimal (`&#228;`), hexadezimal (`&#xE4;`) und
   benannt (`&auml;`, `&apos;`), werden in allen Dateien zusätzlich aufgelöst geprüft; ohne
   Semikolon (`&#228`), doppelt kodiert (`&amp;#228;`) oder in der DTD selbst definiert nicht.
+- **Zusammenschreibung:** Mehrteilige Einträge werden auch als ein Wort gefunden
+  (`Max Mustermann` trifft `maxmustermann` und `MAXMUSTERMANN`), wenn diese Form ohne
+  Leerzeichen, Bindestriche und Apostrophe mindestens 6 Buchstaben hat; kürzere fielen zu oft
+  mit gewöhnlichen Wörtern zusammen. Als Teil eines längeren Wortes (`npcmaxmustermann`) wird
+  sie nicht gefunden. Ausnahmen über `--ignore`: `maxmustermann` erlaubt nur diese Form,
+  `Max Mustermann` beide.
+- **Hashes neu erzeugen:** Ältere Hash-Dateien funktionieren weiter, enthalten die
+  Zusammenschreibungen aber nicht. Die Datei mit `leak_hashes.py` neu erzeugen und das
+  Repo-Secret `LEAK_HASHES` mit dem neuen Inhalt aktualisieren.
 - **Große Dateien:** über 5 MB wird blockweise (~1 MB, 3 Zeilen Überlappung) geprüft,
   damit der Speicher begrenzt bleibt.
 - **Pre-Commit:** `cp scripts/pre-commit .git/hooks/pre-commit`; Pfade über `LEAK_HASHES`

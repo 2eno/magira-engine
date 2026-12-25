@@ -20,6 +20,7 @@ TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, TOOLS)
 
 import leak_check  # noqa: E402
+import leak_common  # noqa: E402
 import leak_hashes  # noqa: E402
 from leak_common import hash_name, ist_auffindbar, kandidaten, normalisiere  # noqa: E402
 
@@ -132,7 +133,7 @@ class TestLeakHashes(Basis):
         self.assertEqual(code, 0)
         with open(self.hashes, encoding="utf-8") as f:
             zeilen = [z.strip() for z in f if not z.startswith("#")]
-        self.assertEqual(len(zeilen), 5)
+        self.assertEqual(len(zeilen), 8)  # 5 Eintraege + 3 Zusammenschreibungen
         self.assertEqual(zeilen, sorted(zeilen))
         self.assertIn(hash_name(b"test-salt-1234", "brunhilde quarzfeld"), zeilen)
         self.assertNotIn("brunhilde", (out + err).lower())
@@ -397,6 +398,60 @@ class TestSchreibvarianten(Basis):
         schreibe(self.namen, "O\u2019Brien\n")
         code, out, _ = starte(leak_check, ["--root", self.root, "--names", self.namen])
         self.assertEqual((code, out.splitlines()), (1, ["v4.gd:1"]))
+
+
+class TestZusammenschreibung(Basis):
+    """Mehrteilige Eintraege werden auch als ein Wort gefunden."""
+
+    def setUp(self):
+        super().setUp()
+        schreibe(self.namen, "Max Mustermann\n")
+
+    def pruefe_beide(self, erwartet, *extra):
+        code, _, _ = starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.assertEqual(code, 0)
+        for liste in (["--names", self.namen], ["--hashes", self.hashes, "--salt", self.salt]):
+            with self.subTest(liste[0]):
+                code, out, _ = starte(leak_check, ["--root", self.root] + liste + list(extra))
+                self.assertEqual((code, out.splitlines()), (1 if erwartet else 0, erwartet))
+
+    def test_inhalt(self):
+        self.datei("a.gd", "sauber\nmaxmustermann\nMAXMUSTERMANN\n")
+        self.pruefe_beide(["a.gd:2", "a.gd:3"])
+
+    def test_pfad(self):
+        self.datei("maxmustermann.png", b"\0", binaer=True)
+        self.pruefe_beide(["***: Name im Pfad"])
+
+    def test_bindestrich_und_apostroph(self):
+        schreibe(self.namen, "Jean-Luc\nO'Brien\nD\u2019Zorbo\n")
+        self.datei("a.gd", "jeanluc\nobrien\ndzorbo\n")
+        self.pruefe_beide(["a.gd:1", "a.gd:2", "a.gd:3"])
+
+    def test_mehr_als_vier_woerter(self):
+        schreibe(self.namen, "Zorbo Xan van der Quarz\n")
+        self.datei("a.gd", "zorboxanvanderquarz\n")
+        self.pruefe_beide(["a.gd:1"])
+
+    def test_unter_mindestlaenge_nicht_ergaenzt(self):
+        self.assertEqual(leak_common.MIN_ZUSAMMEN, 6)
+        self.assertEqual(leak_common.mit_zusammenschreibung(["xo rbo", "xo-rbos"]),
+                         {"xo rbo", "xo-rbos", "xorbos"})
+        schreibe(self.namen, "Xo Rbo\n")
+        self.datei("a.gd", "xorbo\n")
+        self.pruefe_beide([])
+
+    def test_ignore_mit_zusammenschreibung(self):
+        self.datei("a.gd", "maxmustermann\nMax Mustermann\n")
+        erlaubt = os.path.join(self.eingabe, "erlaubt.txt")
+        schreibe(erlaubt, "maxmustermann\n")
+        self.pruefe_beide(["a.gd:2"], "--ignore", erlaubt)
+
+    def test_ignorierter_eintrag_erlaubt_auch_zusammenschreibung(self):
+        self.datei("a.gd", "Max Mustermann\nMaxMustermann\nmaxmustermann\n")
+        erlaubt = os.path.join(self.eingabe, "erlaubt.txt")
+        schreibe(erlaubt, "Max Mustermann\n")
+        self.pruefe_beide([], "--ignore", erlaubt)
 
 
 class TestKodierungen(Basis):

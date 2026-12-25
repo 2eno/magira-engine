@@ -30,6 +30,9 @@ Benachbarte Buchstabenfolgen werden mit Leerzeichen, '-' und "'" verbunden
 gelten auch als "'" bzw. "-". Zusaetzlich zum Originaltext werden Fassungen mit
 aufgeloesten \\uXXXX-Escapes (z. B. aus json.dump) und XML-/HTML-Zeichenreferenzen
 (z. B. "&#228;", "&apos;") geprueft.
+Mehrteilige Eintraege gelten auch zusammengeschrieben ("Max Mustermann" trifft
+"maxmustermann"), wenn diese Form mindestens 6 Buchstaben hat. Hash-Dateien
+enthalten diese Formen nur, wenn leak_hashes.py sie mit erzeugt hat.
 
 Geprueft werden auch die Datei- und Verzeichnisnamen all dieser Dateien,
 unabhaengig von Endung und Inhalt (auch bei .uid). Symlinks werden nicht verfolgt;
@@ -54,7 +57,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from leak_common import hash_name, kandidaten, lies_hashes, lies_liste, lies_salt  # noqa: E402
+from leak_common import (  # noqa: E402
+    hash_name, kandidaten, lies_hashes, lies_liste, lies_salt, mit_zusammenschreibung,
+)
 
 # Dateien ueber dieser Groesse werden blockweise geprueft statt komplett geladen.
 MAX_GANZ_BYTES = 5 * 1024 * 1024
@@ -395,9 +400,9 @@ def main(argv=None):
         print("Fehler: --root ist kein Verzeichnis.", file=sys.stderr)
         return 2
     try:
-        erlaubt = [w for _, w in lies_liste(args.ignore)] if args.ignore else []
+        erlaubt = mit_zusammenschreibung(w for _, w in lies_liste(args.ignore)) if args.ignore else ()
         if args.names:
-            pruefer = Pruefer(namen=[n for _, n in lies_liste(args.names)], erlaubt=erlaubt)
+            pruefer = Pruefer(namen=mit_zusammenschreibung(n for _, n in lies_liste(args.names)), erlaubt=erlaubt)
         else:
             pruefer = Pruefer(hashes=lies_hashes(args.hashes), salt=lies_salt(args.salt), erlaubt=erlaubt)
     except (OSError, ValueError) as e:
