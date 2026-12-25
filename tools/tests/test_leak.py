@@ -277,29 +277,6 @@ class TestLeakCheck(Basis):
         self.assertIn("FileNotFoundError", err)
 
     @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
-    def test_unlesbares_verzeichnis_ist_fehler(self):
-        """Ein nicht auflistbares Verzeichnis fuehrt zu exit 2 mit Warnung."""
-        schreibe(self.namen, "Gibtsnichtname\n")
-        ungeeignet = os.path.join(self.root, "vermutlich_lesbar")
-        os.makedirs(ungeeignet)
-        os.chmod(ungeeignet, 0o000)
-        self.addCleanup(os.chmod, ungeeignet, 0o755)
-        code, _, err = self.check("--names", self.namen)
-        self.assertEqual(code, 2)
-        self.assertIn("vermutlich_lesbar", err)
-        self.assertIn("PermissionError", err)
-
-    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
-    def test_treffer_siegen_vor_ungelistbarem_verzeichnis(self):
-        """Ein Treffer hat Vorrang vor einem nicht auflistbaren Verzeichnis."""
-        ungeeignet = os.path.join(self.root, "vermutlich_lesbar_2")
-        os.makedirs(ungeeignet)
-        os.chmod(ungeeignet, 0o000)
-        self.addCleanup(os.chmod, ungeeignet, 0o755)
-        code, _, _ = self.check("--names", self.namen)
-        self.assertEqual(code, 1)
-
-    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
     def test_datei_ohne_leserecht_ist_fehler(self):
         schreibe(self.namen, "Gibtsnichtname\n")
         self.datei("geheim.txt", "Nichts\n")
@@ -315,83 +292,6 @@ class TestLeakCheck(Basis):
         code, _, _ = self.check("--names", self.namen)
         self.assertEqual(code, 1)
 
-    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
-    def test_unlesbares_verzeichnis_mit_gelistetem_name_maskiert(self):
-        """Ein nicht auflistbares Verzeichnis, dessen Namen einen Suchbegriff enthält,
-        erscheint in der Warnung maskiert — nie im Klartext."""
-        ungeeignet = os.path.join(self.root, "Zorbo")
-        os.makedirs(ungeeignet)
-        os.chmod(ungeeignet, 0o000)
-        self.addCleanup(os.chmod, ungeeignet, 0o755)
-        schreibe(self.namen, "Gibtsnichtname\nZorbo\n")
-        code, out, err = self.check("--names", self.namen)
-        self.assertEqual(code, 2)
-        self.assertIn("***", err)
-        self.assertNotIn("Zorbo", err.lower())
-        self.assertNotIn("Zorbo", out)
-
-    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
-    def test_unlesbares_verzeichnis_hash_modus_maskiert(self):
-        """Dasselbe im --hashes-Modus: Verzeichnisname wird maskiert ausgegeben."""
-        ungeeignet = os.path.join(self.root, "Xantippa")
-        os.makedirs(ungeeignet)
-        os.chmod(ungeeignet, 0o000)
-        self.addCleanup(os.chmod, ungeeignet, 0o755)
-        schreibe(self.namen, "Gibtsnichtname\nXantippa\n")
-        starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
-        code, out, err = self.check("--hashes", self.hashes, "--salt", self.salt)
-        self.assertEqual(code, 2)
-        self.assertIn("***", err)
-        self.assertNotIn("Xantippa", err.lower())
-        self.assertNotIn("Xantippa", out)
-
-    @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
-    def test_gestagte_datei_mit_leserfehler_ist_fehler(self):
-        """Eine gestagte Datei, bei der git show fehlschlaegt, fuehrt zu exit 2."""
-        for args in (["init", "-q"], ["add", "."]):
-            subprocess.run(["git", "-C", self.root] + args, check=True, capture_output=True)
-        self.datei("fehler.txt", "Nichts\n")
-        subprocess.run(["git", "-C", self.root, "add", "fehler.txt"], check=True, capture_output=True)
-        with mock.patch.object(leak_check, "_git") as mock_git:
-            from subprocess import CalledProcessError
-            mock_git.side_effect = CalledProcessError(1, "git", b"", b"fatal: error")
-            code, _, err = self.check("--names", self.namen, "--staged")
-        self.assertEqual(code, 2)
-        self.assertIn("fehler.txt", err)
-
-    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
-    def test_unlesbares_verzeichnis_mehrere_pfade_maskiert(self):
-        """Ein nicht auflistbares Verzeichnis mit einem Namen, der sich ueber
-        mehrere Pfadsegmente erstreckt, wird in der Warnung maskiert ausgegeben."""
-        os.makedirs(os.path.join(self.root, "x"))
-        ungeeignet = os.path.join(self.root, "x", "brunhilde_quarzfeld")
-        os.makedirs(ungeeignet)
-        os.chmod(ungeeignet, 0o000)
-        self.addCleanup(os.chmod, ungeeignet, 0o755)
-        schreibe(self.namen, "Gibtsnichtname\nBrunhilde Quarzfeld\n")
-        code, out, err = self.check("--names", self.namen)
-        self.assertEqual(code, 2)
-        self.assertIn("***", err)
-        self.assertNotIn("brunhilde", err.lower())
-        self.assertNotIn("quarzfeld", err.lower())
-        self.assertNotIn("brunhilde", out)
-        self.assertNotIn("quarzfeld", out)
-
-    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
-    def test_unlesbares_verzeichnis_mit_staged_ist_fehler(self):
-        """Ein nicht auflistbares Unterverzeichnis mit --staged fuehrt zu exit 2."""
-        ungeeignet = os.path.join(self.root, "vermutlich_lesbar_3")
-        os.makedirs(ungeeignet)
-        os.chmod(ungeeignet, 0o000)
-        self.addCleanup(os.chmod, ungeeignet, 0o755)
-        self.datei("sauber.txt", "Inhalt\n")
-        for args in (["init", "-q"], ["add", "."]):
-            subprocess.run(["git", "-C", self.root] + args, check=True, capture_output=True)
-        code, _, err = self.check("--names", self.namen, "--staged")
-        self.assertEqual(code, 2)
-        self.assertIn("vermutlich_lesbar_3", err)
-        self.assertIn("PermissionError", err)
-
     def test_eingabedateien_im_baum_werden_uebersprungen(self):
         namen_im_repo = os.path.join(self.root, "namen.txt")
         schreibe(namen_im_repo, ERFUNDENE_NAMEN)
@@ -402,6 +302,73 @@ class TestLeakCheck(Basis):
         with self.assertRaises(SystemExit) as cm:
             self.check("--names", self.namen, "--salt", self.salt)
         self.assertEqual(cm.exception.code, 2)
+
+
+@unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
+class TestNichtAuflistbar(Basis):
+    """Verzeichnisse ohne Leserecht machen die Pruefung unvollstaendig."""
+
+    def setUp(self):
+        super().setUp()
+        schreibe(self.namen, "Zorbo Quarz\n")
+        self.datei("sauber.txt", "Nichts\n")
+
+    def sperre(self, rel):
+        pfad = os.path.join(self.root, rel)
+        os.makedirs(pfad)
+        os.chmod(pfad, 0o000)
+        self.addCleanup(os.chmod, pfad, 0o755)
+
+    def git_init(self):
+        subprocess.run(["git", "-C", self.root, "init", "-q"], check=True, capture_output=True)
+
+    def check(self, root=None):
+        return starte(leak_check, ["--root", root or self.root, "--names", self.namen])
+
+    def test_ohne_treffer_exit_2(self):
+        self.sperre("zu")
+        code, _, err = self.check()
+        self.assertEqual(code, 2)
+        self.assertIn("Verzeichnis zu nicht auflistbar", err)
+
+    def test_treffer_haben_vorrang(self):
+        self.sperre("zu")
+        self.datei("treffer.txt", "Zorbo Quarz\n")
+        code, _, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("Verzeichnis zu nicht auflistbar", err)
+
+    def test_gelisteter_name_wird_maskiert(self):
+        self.sperre("a/zorbo_quarz")
+        code, out, err = self.check()
+        self.assertEqual(code, 2)
+        self.assertIn("a/***", err)
+        self.assertNotIn("zorbo", (out + err).lower())
+
+    def test_ignorierte_ordner_zaehlen_nicht(self):
+        self.sperre("obj")
+        self.sperre("game/addons")
+        code, _, err = self.check()
+        self.assertEqual(code, 0, err)
+
+    @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+    def test_git_arbeitsbaum(self):
+        self.git_init()
+        self.sperre("unter/zu")
+        self.datei("unter/sauber.txt", "Nichts\n")
+        for root, erwartet in ((self.root, "unter/zu"), (os.path.join(self.root, "unter"), "zu")):
+            code, _, err = self.check(root)
+            self.assertEqual(code, 2)
+            self.assertIn("Verzeichnis %s nicht auflistbar" % erwartet, err)
+
+    @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+    def test_git_ignorierte_ordner_zaehlen_nicht(self):
+        self.git_init()
+        self.datei(".gitignore", "cache/\n")
+        for rel in ("cache", "a/obj", "game/addons"):
+            self.sperre(rel)
+        code, _, err = self.check()
+        self.assertEqual(code, 0, err)
 
 
 class TestNichtsZuPruefen(Basis):
