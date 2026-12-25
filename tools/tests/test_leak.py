@@ -394,10 +394,76 @@ class TestSchreibvarianten(Basis):
         w = {w for _, w in kandidaten("Zorbo\u2010Xan van der O\u2019Quarz")}
         self.assertIn("zorbo-xan van der o'quarz", w)
 
-    def test_liste_mit_typografischen_zeichen_findet_weiterhin(self):
-        schreibe(self.namen, "O\u2019Brien\n")
-        code, out, _ = starte(leak_check, ["--root", self.root, "--names", self.namen])
-        self.assertEqual((code, out.splitlines()), (1, ["v4.gd:1"]))
+
+class TestTypografischeListe(Basis):
+    """Listeneintraege mit typografischen Zeichen gelten wie ihre ASCII-Schreibweise."""
+
+    ASCII = "Jean-Luc\nO'Brien\n"
+    TYPOGRAFISCH = "Jean\u2011Luc\nO\u2019Brien\n"
+    VARIANTEN = ("O'Brien", "O\u2019Brien", "Jean-Luc", "Jean\u2011Luc", "jean_luc")
+
+    def setUp(self):
+        super().setUp()
+        schreibe(self.namen, self.TYPOGRAFISCH)
+        self.erlaubt = os.path.join(self.eingabe, "erlaubt.txt")
+        for i, variante in enumerate(self.VARIANTEN):
+            self.datei("v%d.gd" % i, "var x = %s\n" % variante)
+        self.alle = ["v%d.gd:1" % i for i in range(len(self.VARIANTEN))]
+
+    def check_beide(self, *extra):
+        """Liefert {modus: (code, zeilen)} fuer --names und --hashes."""
+        code, _, err = starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.assertEqual(code, 0)
+        self.assertNotIn("Warnung", err)
+        ergebnis = {}
+        for modus in (("--names", self.namen), ("--hashes", self.hashes, "--salt", self.salt)):
+            code, out, _ = starte(leak_check, ["--root", self.root, *modus, *extra])
+            ergebnis[modus[0]] = (code, out.splitlines())
+        return ergebnis
+
+    def test_findet_ascii_und_typografische_schreibweisen(self):
+        self.assertEqual(self.check_beide(), {"--names": (1, self.alle), "--hashes": (1, self.alle)})
+
+    def test_ignore_in_jeder_schreibweise_unterdrueckt_alle(self):
+        for namen in (self.ASCII, self.TYPOGRAFISCH):
+            for erlaubt in (self.ASCII, self.TYPOGRAFISCH):
+                with self.subTest(namen=namen, erlaubt=erlaubt):
+                    schreibe(self.namen, namen)
+                    schreibe(self.erlaubt, erlaubt)
+                    self.assertEqual(self.check_beide("--ignore", self.erlaubt),
+                                     {"--names": (0, []), "--hashes": (0, [])})
+
+    def test_ignore_gilt_auch_fuer_alte_hash_dateien(self):
+        # Aeltere Hash-Dateien enthalten nur den Hash der typografischen Schreibweise.
+        schreibe(self.hashes, hash_name(SALT.strip().encode(), "o\u2019brien") + "\n")
+        argv = ["--root", self.root, "--hashes", self.hashes, "--salt", self.salt]
+        code, out, _ = starte(leak_check, argv)
+        self.assertEqual((code, out.splitlines()), (1, ["v1.gd:1"]))
+        for erlaubt in (self.ASCII, self.TYPOGRAFISCH):
+            with self.subTest(erlaubt=erlaubt):
+                schreibe(self.erlaubt, erlaubt)
+                code, out, _ = starte(leak_check, argv + ["--ignore", self.erlaubt])
+                self.assertEqual((code, out), (0, ""))
+
+    def test_modifier_apostroph_am_wortrand(self):
+        # U+02BC ist ein Buchstabe und gehoert auch am Wortrand zum Wort.
+        for name in ("\u02bcAbd", "Ibn \u02bcAbd", "Ka\u02bc", "\u02bcAbd O\u2019Brien"):
+            with self.subTest(name=name):
+                schreibe(self.namen, name + "\n")
+                self.datei("rand.gd", "var x = %s\n" % name)
+                for modus, (code, zeilen) in self.check_beide().items():
+                    self.assertEqual((modus, code), (modus, 1))
+                    self.assertIn("rand.gd:1", zeilen)
+                schreibe(self.erlaubt, name + "\n")
+                self.assertEqual(self.check_beide("--ignore", self.erlaubt),
+                                 {"--names": (0, []), "--hashes": (0, [])})
+
+    def test_warnung_nennt_zeile_nur_einmal(self):
+        schreibe(self.namen, "O\u2019Brien\nO\u2019Brien 007\n")
+        code, _, err = starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.assertEqual(code, 0)
+        self.assertIn("Warnung: 1 Eintrag", err)
+        self.assertTrue(err.splitlines()[0].endswith(": 2"), err)
 
 
 class TestZusammenschreibung(Basis):
