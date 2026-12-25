@@ -730,6 +730,86 @@ class TestStagedTypwechsel(Basis):
         self.assertEqual(out.splitlines(), ["***: Name im Pfad"])
 
 
+@unittest.skipUnless(shutil.which("git") and os.name != "nt", "braucht git und Symlinks")
+class TestCommit(TestStagedTypwechsel):
+    """Dieselben Typwechsel und weitere Faelle gegen einen Commit statt gegen den Index."""
+
+    def check(self, *extra):
+        self.git("commit", "-q", "--allow-empty", "-m", "geprueft")
+        return self.check_commit("HEAD", *extra)
+
+    def check_commit(self, commit, *extra):
+        code, out, err = starte(
+            leak_check, ["--root", self.root, "--commit", commit, "--names", self.namen] + list(extra))
+        if code != 2:
+            praefix = "commit-%s:" % self.git("rev-parse", commit)
+            for zeile in out.splitlines():
+                self.assertTrue(zeile.startswith(praefix), zeile)
+            out = out.replace(praefix, "")
+        return code, out, err
+
+    def test_arbeitsbaum_und_index_zaehlen_nicht(self):
+        self.datei("a.gd", "Zorbo\n")
+        self.committe()
+        self.datei("a.gd", "sauber\n")
+        self.datei("b.gd", "Zorbo\n")
+        self.git("add", "-A")
+        self.assertEqual(self.check_commit("HEAD")[:2], (1, "a.gd:1\n"))
+
+    def test_nur_geaenderte_dateien(self):
+        self.datei("a.gd", "Zorbo\n")
+        self.committe()
+        self.datei("b.gd", "sauber\n")
+        self.git("add", "-A")
+        self.assertEqual(self.check(), (0, "", ""))
+
+    def test_umbenannte_datei_wird_unter_neuem_pfad_geprueft(self):
+        self.datei("a.gd", "sauber\n")
+        self.committe()
+        self.git("mv", "a.gd", "Zorbo.gd")
+        self.assertEqual(self.check()[:2], (1, "***: Name im Pfad\n"))
+
+    def test_ausnahmen_gelten_auch_hier(self):
+        self.datei("game/addons/x/Zorbo.gd", "Zorbo\n")
+        self.datei("a.uid", "Zorbo\n")
+        self.datei("b.bin", b"\0Zorbo\n", binaer=True)
+        self.git("add", "-A")
+        self.assertEqual(self.check(), (0, "", ""))
+
+    def test_zeige_woerter(self):
+        self.datei("a.gd", "Zorbo\n")
+        self.git("add", "-A")
+        self.assertEqual(self.check("--zeige-woerter")[:2], (1, "a.gd:1: zorbo\n"))
+
+    def test_fehlendes_objekt_ist_fehler_treffer_haben_vorrang(self):
+        self.datei("a.gd", "sauber\n")
+        self.committe()
+        self.datei("a.gd", "auch sauber\n")
+        self.datei("b.gd", "Zorbo\n")
+        self.committe()
+        for commit in ("HEAD~", "HEAD"):
+            blob = self.git("rev-parse", commit + ":a.gd")
+            os.remove(os.path.join(self.root, ".git", "objects", blob[:2], blob[2:]))
+        self.assertEqual(self.check_commit("HEAD~")[0], 2)
+        code, out, err = self.check_commit("HEAD")
+        self.assertEqual((code, out), (1, "b.gd:1\n"))
+        self.assertIn("a.gd nicht lesbar", err)
+
+    def test_unbekannter_commit_ist_fehler(self):
+        self.committe()
+        for commit in ("1" * 40, "HEAD^{tree}", "--all", ""):
+            with self.subTest(commit=commit):
+                code, out, _ = starte(leak_check, [
+                    "--root", self.root, "--commit=" + commit, "--names", self.namen])
+                self.assertEqual((code, out), (2, ""))
+
+    def test_nicht_zusammen_mit_staged_oder_message(self):
+        for extra in (["--staged"], ["--message", self.namen]):
+            with self.subTest(extra=extra), self.assertRaises(SystemExit) as e:
+                self.check_commit("HEAD", *extra)
+            self.assertEqual(e.exception.code, 2)
+
+
 @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
 class TestGitBaum(Basis):
     def git(self, *args, root=None):

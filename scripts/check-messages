@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Prüft alle Commit-Nachrichten eines Bereichs sowie PR-Titel und -Text auf Namen
-# (tools/leak_check.py --message). Läuft im aktuellen Git-Repo.
+# Prüft alle Commits eines Bereichs (Nachricht sowie Pfade und Inhalt der geänderten
+# Dateien) und PR-Titel und -Text auf Namen (tools/leak_check.py --message bzw. --commit).
+# Läuft im aktuellen Git-Repo.
 #
 # Aufruf:  scripts/check-messages BASE HEAD (--names DATEI | --hashes DATEI --salt DATEI)
 # Geprüft wird BASE..HEAD. Ist BASE nur Nullen (neuer Branch) oder unbekannt (Force-Push),
@@ -37,13 +38,10 @@ dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
 status=0
 
-# pruefe DATEI: liest die Nachricht von stdin. Treffer (1) haben Vorrang vor Fehlern (2).
-pruefe() {
+# Ruft leak_check auf. Treffer (1) haben Vorrang vor Fehlern (2).
+leak_check() {
 	local rc=0
-	# Das angehängte Leerzeichen verhindert, dass leak_check an einer Scherenzeile
-	# abschneidet: Hier gehört der ganze Text zur Nachricht.
-	sed 's/$/ /' >"$dir/$1"
-	python3 "$tool" "${@:2}" --message "$dir/$1" || rc=$?
+	python3 "$tool" "$@" || rc=$?
 	if ((rc == 1)); then
 		status=1
 	elif ((rc != 0 && status == 0)); then
@@ -51,9 +49,18 @@ pruefe() {
 	fi
 }
 
+# pruefe DATEI: liest die Nachricht von stdin.
+pruefe() {
+	# Das angehängte Leerzeichen verhindert, dass leak_check an einer Scherenzeile
+	# abschneidet: Hier gehört der ganze Text zur Nachricht.
+	sed 's/$/ /' >"$dir/$1"
+	leak_check "${@:2}" --message "$dir/$1"
+}
+
 for commit in $commits; do
 	git log -1 --no-show-signature --format=%B "$commit" >"$dir/roh"
 	pruefe "commit-$commit" "$@" <"$dir/roh"
+	leak_check "$@" --commit "$commit"
 done
 pruefe pr-title "$@" <<<"${PR_TITLE:-}"
 pruefe pr-body "$@" <<<"${PR_BODY:-}"

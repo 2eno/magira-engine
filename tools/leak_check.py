@@ -8,6 +8,12 @@
 Mit --message DATEI wird statt des Verzeichnisbaums nur eine Commit-Nachricht
 geprueft (fuer den commit-msg-Hook).
 
+Mit --commit SHA werden nur die Dateien geprueft, die dieser Commit hinzufuegt oder
+aendert, mit dem Inhalt aus dem Commit; bei einem Merge nur solche, die von allen
+Eltern abweichen. --root bestimmt dann nur das Repo: Geprueft wird immer der ganze
+Commit, auch die Eingabedateien selbst, falls sie darin liegen. Vor jeder Meldung
+steht "commit-SHA:".
+
 Geprueft wird der Inhalt jeder Datei ohne NUL-Byte (mit UTF-16/32-BOM auch trotz
 NUL-Bytes), ausser .uid; game/addons bleibt ganz aussen vor. In einem
 Git-Arbeitsbaum sind das alle versionierten Dateien und die nicht ignorierten
@@ -163,6 +169,32 @@ def gestagte_dateien(root):
             yield rel
 
 
+def commit_sha(root, commit):
+    """Vollstaendige SHA; CalledProcessError, wenn es den Commit nicht gibt."""
+    return _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options",
+                commit + "^{commit}").decode("ascii").strip()
+
+
+def commit_dateien(root, sha):
+    """{Pfad ab Repo-Wurzel: (Modus, Objekt-SHA)} der Dateien, die der Commit
+    hinzufuegt oder aendert. "-c" nennt bei Merges nur Dateien, die von allen
+    Eltern abweichen."""
+    felder = iter(_git_pfade(root, "diff-tree", "-r", "--root", "-c", "--raw", "-z", "--no-commit-id",
+                             "--no-abbrev", "--no-renames", "--ignore-submodules=none",
+                             "--diff-filter=ACMRT", sha))
+    dateien = {}
+    for info in felder:
+        if not info:
+            continue
+        rel = next(felder)
+        # Je Elternteil ein ":", ein Modus und eine SHA; danach jeweils der Wert des Commits.
+        eltern = len(info) - len(info.lstrip(":"))
+        werte = info[eltern:].split(" ")
+        if not ist_ausgeschlossen(rel):
+            dateien[rel] = (werte[eltern], werte[2 * eltern + 1])
+    return dateien
+
+
 def _hat_index_modus(root, rel, modus):
     return _git(root, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", rel).startswith(modus + b" ")
 
@@ -209,10 +241,24 @@ def lies_datei(root, rel, staged):
             return _zeilen_streamen(pfad)
         with open(pfad, "rb") as f:
             daten = f.read()
+    return dekodiere(daten)
+
+
+def dekodiere(daten):
     art = erkenne_kodierung(daten)
     if art is None:
         return None  # binaer
     return daten.decode(*art)
+
+
+def lies_commit_datei(root, rel, modus, objekt):
+    """Zu pruefender Text eines Eintrags aus commit_dateien oder None."""
+    if modus == "160000":
+        return None  # Submodul: nur ein Commit-Verweis
+    if modus != "120000" and not ist_textdatei(rel):
+        return None
+    daten = _git(root, "cat-file", "blob", objekt)
+    return daten.decode("utf-8", "leak_cp1252") if modus == "120000" else dekodiere(daten)
 
 
 def _zeilen_streamen(pfad):
@@ -333,6 +379,7 @@ def main(argv=None):
     umfang = parser.add_mutually_exclusive_group()
     umfang.add_argument("--staged", action="store_true", help="nur gestagte Dateien (Inhalt aus dem Index)")
     umfang.add_argument("--message", help="nur diese Commit-Nachricht pruefen")
+    umfang.add_argument("--commit", metavar="SHA", help="nur die in diesem Commit geaenderten Dateien pruefen")
     parser.add_argument("--ignore", help="Liste erlaubter Woerter/Wortfolgen")
     parser.add_argument("--zeige-woerter", action="store_true", help="gefundene Woerter mit ausgeben")
     args = parser.parse_args(argv)
@@ -384,8 +431,14 @@ def main(argv=None):
     # Die Eingabedateien selbst nicht durchsuchen, falls sie im Baum liegen.
     eigene = {os.path.realpath(p) for p in (args.names, args.hashes, args.salt, args.ignore) if p}
 
+    praefix = ""
     try:
-        dateien = list(gestagte_dateien(root) if args.staged else zu_pruefende_dateien(root))
+        if args.commit is not None:
+            sha = commit_sha(root, args.commit)
+            praefix = "commit-%s:" % sha
+            dateien = commit_dateien(root, sha)
+        else:
+            dateien = list(gestagte_dateien(root) if args.staged else zu_pruefende_dateien(root))
     except (OSError, subprocess.CalledProcessError) as e:
         # Ohne str(e): die Meldung enthielte den Pfad.
         print("Fehler beim Auflisten der Dateien (%s)" % e.__class__.__name__, file=sys.stderr)
@@ -396,7 +449,7 @@ def main(argv=None):
     nicht_lesbar = 0
     for rel in dateien:
         pfad_woerter, maskiert = pruefer.pruefe_pfad(rel)
-        anzeige = druckbar(rel if args.zeige_woerter else maskiere(rel, maskiert))
+        anzeige = praefix + druckbar(rel if args.zeige_woerter else maskiere(rel, maskiert))
         if pfad_woerter:
             if args.zeige_woerter:
                 for wort in pfad_woerter:
@@ -408,7 +461,9 @@ def main(argv=None):
 
         treffer = []
         try:
-            if ist_symlink(root, rel, args.staged):
+            if args.commit is not None:
+                text = lies_commit_datei(root, rel, *dateien[rel])
+            elif ist_symlink(root, rel, args.staged):
                 text = lies_linkziel(root, rel, args.staged)
             elif ist_textdatei(rel) and os.path.realpath(os.path.join(root, rel)) not in eigene:
                 text = lies_datei(root, rel, args.staged)

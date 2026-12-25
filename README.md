@@ -19,7 +19,7 @@ Eine [Godot 4](https://godotengine.org/).NET-Spiel-Engine mit C#-Codebasis und G
 │   ├── addons/gut/        # GUT-Testframework (importiert)
 │   └── tests/             # GUT-Tests (.gd)
 ├── scripts/
-│   ├── check-messages     # Prüft Commit-Nachrichten und PR-Texte (CI)
+│   ├── check-messages     # Prüft Commits (Nachrichten, Dateien) und PR-Texte (CI)
 │   └── test.sh            # Startet alle Tests (dotnet, GUT, Python)
 ├── tools/
 │   ├── leak_check.py      # Sucht nach Namen in Quelldateien
@@ -84,7 +84,8 @@ python3 tools/leak_check.py --hashes namen.hashes --salt salt.txt
 
 - `--root .` — Root-Verzeichnis anpassen (Standard: aktuelles Verzeichnis)
 - `--staged` — Nur gestagte Dateien prüfen (Git-Index)
-- `--message DATEI` — Nur eine Commit-Nachricht prüfen (nicht zusammen mit `--staged`)
+- `--message DATEI` — Nur eine Commit-Nachricht prüfen (nicht zusammen mit `--staged` oder `--commit`)
+- `--commit SHA` — Nur die in diesem Commit hinzugefügten oder geänderten Dateien prüfen (Pfade und Inhalt aus dem Commit)
 - `--ignore erlaubt.txt` — Erlaubte Wörter/Wortfolgen ausschließen
 - `--zeige-woerter` — Gefundene Namen zusätzlich zur Datei:Zeile ausgeben
 
@@ -124,9 +125,14 @@ oder Hash-Liste, fehlerhafter Hash-Zeile oder `--root` ohne Verzeichnis).
   `git rev-parse --git-path COMMIT_EDITMSG` genannten Datei.
 - **CI:** Job `leak-check` läuft, wenn die Repo-Secrets `LEAK_HASHES` (Dateiinhalt) und
   `LEAK_SALT` (Dateiinhalt) gesetzt sind, sonst wird er mit Hinweis übersprungen.
-  Er prüft den Dateibaum und über `scripts/check-messages` die Nachrichten aller Commits
-  des PRs bzw. Pushes sowie PR-Titel und -Text (auch nach deren Bearbeitung). Ausgegeben
-  wird `commit-SHA:Zeile`, `pr-title:Zeile` oder `pr-body:Zeile`.
+  Er prüft den Dateibaum und über `scripts/check-messages` alle Commits des PRs bzw. Pushes
+  sowie PR-Titel und -Text (auch nach deren Bearbeitung). Bei jedem Commit zählen die Nachricht
+  und die Pfade und Inhalte der darin hinzugefügten oder geänderten Dateien. So fällt auch ein
+  Name auf, den ein späterer Commit wieder entfernt; er muss dann aus der Historie verschwinden.
+  Bei Merge-Commits zählen nur Dateien, die von allen Eltern abweichen. Ist die Basis unbekannt
+  (z. B. nach einem Force-Push), wird die gesamte Historie geprüft. Ausgegeben wird
+  `commit-SHA:Zeile` (Nachricht), `commit-SHA:Datei:Zeile`, `commit-SHA:Datei: Name im Pfad`,
+  `pr-title:Zeile` oder `pr-body:Zeile`.
 
 ## Lizenz
 
