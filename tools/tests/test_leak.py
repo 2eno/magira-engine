@@ -9,9 +9,11 @@ import io
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import tracemalloc
 import unicodedata
 import unittest
 from unittest import mock
@@ -1066,6 +1068,133 @@ class TestSymlinkZieleStaged(TestSymlinkZieleGitBaum):
         self.datei("link.uid", "uid://abc\n")
         code, out, _ = starte(leak_check, ["--root", self.root, "--staged", "--names", self.namen])
         self.assertEqual((code, out), (1, "link.uid:1\n"))
+
+
+def glb(json_text, binaer=b"", json_laenge=None, gesamt=None, typ=b"JSON"):
+    """Minimales GLB; json_laenge und gesamt ueberschreiben die Laengenangaben."""
+    inhalt = json_text.encode("utf-8")
+    inhalt += b" " * (-len(inhalt) % 4)
+    rest = struct.pack("<I4s", len(inhalt) if json_laenge is None else json_laenge, typ) + inhalt
+    if binaer:
+        binaer += b"\0" * (-len(binaer) % 4)
+        rest += struct.pack("<I4s", len(binaer), b"BIN\0") + binaer
+    return struct.pack("<4sII", b"glTF", 2, 12 + len(rest) if gesamt is None else gesamt) + rest
+
+
+class TestGlb(Basis):
+    MIT_NAME = '{"nodes":[\n{"name":"Zorbo"}]}'
+    SAUBER = '{"nodes":[{"name":"Kiste"}]}'
+    GROSS = b"\x01" * (6 * 1024 * 1024)
+
+    def check(self, *extra):
+        return starte(leak_check, ["--root", self.root, "--names", self.namen] + list(extra))
+
+    def pruefe(self, inhalt, code, zeilen=(), rel="art/modell.glb"):
+        self.datei(rel, inhalt, binaer=True)
+        ergebnis = self.check()
+        self.assertEqual((ergebnis[0], ergebnis[1].splitlines()), (code, list(zeilen)))
+        return ergebnis[2]
+
+    def test_name_im_json_chunk(self):
+        self.pruefe(glb(self.MIT_NAME, b"\0\x01"), 1, ["art/modell.glb:2"])
+
+    def test_endung_ist_egal(self):
+        self.pruefe(glb(self.MIT_NAME), 1, ["art/modell.dat:2"], rel="art/modell.dat")
+
+    def test_ueber_5_mb_wird_nicht_ganz_geladen(self):
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        inhalt = glb(self.MIT_NAME, self.GROSS)
+        self.datei("art/modell.glb", inhalt, binaer=True)
+        del inhalt
+        tracemalloc.reset_peak()
+        vorher = tracemalloc.get_traced_memory()[0]
+        code, out, _ = self.check()
+        self.assertEqual((code, out), (1, "art/modell.glb:2\n"))
+        self.assertLess(tracemalloc.get_traced_memory()[1] - vorher, 3 * 1024 * 1024)
+
+    def test_name_nur_im_binaeren_chunk(self):
+        self.pruefe(glb(self.SAUBER, b" Zorbo "), 0)
+        self.pruefe(glb(self.SAUBER, b" Zorbo " + self.GROSS), 0)
+
+    def test_ungueltiges_glb_ist_nicht_lesbar(self):
+        ganz = glb(self.MIT_NAME)
+        faelle = {
+            "Kopf abgeschnitten": ganz[:10],
+            "Chunk-Kopf abgeschnitten": ganz[:16],
+            "JSON abgeschnitten": ganz[:-4],
+            "JSON-Laenge zu gross": glb(self.MIT_NAME, json_laenge=0xFFFFFFFF),
+            "JSON und Gesamtlaenge zu gross": glb(self.MIT_NAME, json_laenge=0xFFFFFF00, gesamt=0xFFFFFFFF),
+            "falscher Chunk-Typ": glb(self.MIT_NAME, typ=b"BIN\0"),
+            "Daten hinter dem Ende": ganz + b"mehr",
+            "gross und abgeschnitten": glb(self.MIT_NAME, self.GROSS)[:-4],
+        }
+        for fall, inhalt in faelle.items():
+            with self.subTest(fall):
+                self.assertIn("Warnung: art/modell.glb nicht lesbar", self.pruefe(inhalt, 2))
+
+    def test_text_der_mit_gltf_beginnt_bleibt_text(self):
+        self.pruefe(b"glTF-Notizen\nZorbo\n", 1, ["notiz.txt:2"], rel="notiz.txt")
+
+    def test_nicht_geladener_lfs_zeiger_ist_nicht_lesbar(self):
+        self.assertIn("nicht lesbar", self.pruefe(LFS_ZEIGER, 2))
+
+    def test_lfs_zeiger_anderer_formate_bleibt_erlaubt(self):
+        self.pruefe(LFS_ZEIGER, 0, rel="art/bild.png")
+
+
+LFS_ZEIGER = b"version https://git-lfs.github.com/spec/v1\noid sha256:" + b"0" * 64 + b"\nsize 1234\n"
+
+
+@unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+class TestGlbStaged(TestGlb):
+    def git(self, *args):
+        subprocess.run(["git", "-C", self.root] + list(args), check=True, capture_output=True)
+
+    def check(self, *extra):
+        self.git("init", "-q")
+        self.git("add", ".")
+        return super().check("--staged", *extra)
+
+    @unittest.skip("Inhalt aus dem Index wird ganz geladen")
+    def test_ueber_5_mb_wird_nicht_ganz_geladen(self):
+        pass
+
+    def test_ueber_5_mb(self):
+        self.pruefe(glb(self.MIT_NAME, self.GROSS), 1, ["art/modell.glb:2"])
+
+    def lfs_filter(self, smudge):
+        """Filter, der wie Git LFS den gestagten Zeiger durch den Inhalt ersetzt."""
+        self.git("init", "-q")
+        self.git("config", "filter.test.smudge", smudge)
+        self.git("config", "filter.test.required", "true")
+        self.git("config", "filter.test.clean", "cat")
+        self.datei(".gitattributes", "*.glb filter=test\n")
+
+    def test_lfs_inhalt_wird_geprueft(self):
+        modell = os.path.join(self.eingabe, "modell")
+        schreibe(modell, glb(self.MIT_NAME, b"\0\x01"), binaer=True)
+        self.lfs_filter("cat >/dev/null; cat '%s'" % modell)
+        self.pruefe(LFS_ZEIGER, 1, ["art/modell.glb:2"])
+
+    def test_lfs_filter_schlaegt_fehl(self):
+        self.lfs_filter("false")
+        self.assertIn("nicht lesbar", self.pruefe(LFS_ZEIGER, 2))
+
+
+@unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+class TestGlbCommit(TestGlbStaged):
+    """Dieselben Faelle gegen einen Commit statt gegen den Index."""
+
+    def check(self, *extra):
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                 "-c", "core.hooksPath=" + os.devnull, "commit", "-q", "-m", "geprueft")
+        sha = subprocess.run(["git", "-C", self.root, "rev-parse", "HEAD"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+        code, out, err = TestGlb.check(self, "--commit", sha, *extra)
+        return code, out.replace("commit-%s:" % sha, ""), err.replace("commit-%s:" % sha, "")
 
 
 class TestMessage(Basis):

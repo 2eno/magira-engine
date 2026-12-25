@@ -20,6 +20,10 @@ Git-Arbeitsbaum sind das alle versionierten Dateien und die nicht ignorierten
 unversionierten, sonst alle Dateien. Unversionierte Dateien und Dateien ohne Git
 werden in .git, .godot, .mono, bin und obj uebersprungen.
 
+Von binaeren glTF-Dateien (GLB, erkannt an den Magic Bytes) wird der JSON-Chunk
+geprueft. Ein ungueltiges GLB und eine .glb-Datei, von der nur der Git-LFS-Zeiger
+vorliegt, gelten als nicht lesbar.
+
 Aus jedem Text werden alle Wortfolgen aus 1 bis 4 Woertern gebildet, normalisiert
 (NFC, Kleinschreibung, Leerraum) und mit der Liste bzw. den Hashes verglichen.
 Woerter werden auf zwei Arten gebildet: mit Bindestrich/Apostroph als ein Wort
@@ -51,7 +55,9 @@ lesbar war und deshalb nicht geprueft werden konnte; Treffer haben dann Vorrang:
 
 import argparse
 import codecs
+import io
 import os
+import struct
 import subprocess
 import sys
 
@@ -78,6 +84,17 @@ BOMS = (
     (codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
     (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"),
 )
+
+GLB_MAGIC = b"glTF"
+LFS_ANFANG = b"version https://git-lfs.github.com/spec/v1"
+
+
+class UngueltigesGlb(OSError):
+    """Abgeschnittenes oder fehlerhaftes GLB: der JSON-Chunk ist nicht pruefbar."""
+
+
+class LfsInhaltFehlt(OSError):
+    """Statt des Modells liegt nur der Git-LFS-Zeiger vor."""
 
 
 def _als_cp1252(fehler):
@@ -234,22 +251,55 @@ def erkenne_kodierung(anfang):
     return "utf-8", "leak_cp1252"
 
 
+def ist_glb(anfang):
+    """Magic Bytes und ein NUL-Byte in der Version; ohne NUL waere es normaler Text."""
+    return anfang.startswith(GLB_MAGIC) and b"\0" in anfang[4:8]
+
+
+def _lies_glb(f):
+    """Text des JSON-Chunks. Der Rest der Datei wird nicht gelesen."""
+    groesse = f.seek(0, os.SEEK_END)
+    f.seek(0)
+    kopf = f.read(20)  # Magic, Version, Gesamtlaenge; Laenge und Typ des ersten Chunks
+    if len(kopf) < 20:
+        raise UngueltigesGlb()
+    _, _, gesamt, laenge, typ = struct.unpack("<4sIII4s", kopf)
+    if typ != b"JSON" or gesamt != groesse or laenge > groesse - len(kopf):
+        raise UngueltigesGlb()
+    return f.read(laenge).decode("utf-8", "leak_cp1252")
+
+
+def _ist_glb_zeiger(rel, daten):
+    """Git-LFS-Zeiger einer .glb-Datei. Er enthaelt keine Magic Bytes, deshalb
+    zaehlt hier die Endung; Zeiger anderer (binaerer) Formate sind unkritisch."""
+    return rel.lower().endswith(".glb") and daten.startswith(LFS_ANFANG)
+
+
 def lies_datei(root, rel, staged):
     """Liefert den Text, einen Zeilen-Iterator (grosse Dateien) oder None (binaer, Submodul)."""
     if staged:
         if ist_gitlink(root, rel):
             return None  # nur ein Commit-Verweis; "git show" faende nichts oder die Commit-Nachricht
         daten = _git(root, "show", ":./" + rel)
+        if _ist_glb_zeiger(rel, daten):
+            daten = _git(root, "cat-file", "--filters", ":./" + rel)  # Inhalt ueber Git LFS
     else:
         pfad = os.path.join(root, rel)
+        with open(pfad, "rb") as f:
+            if ist_glb(f.read(8)):
+                return _lies_glb(f)
         if os.path.getsize(pfad) > MAX_GANZ_BYTES:
             return _zeilen_streamen(pfad)
         with open(pfad, "rb") as f:
             daten = f.read()
-    return dekodiere(daten)
+    return dekodiere(rel, daten)
 
 
-def dekodiere(daten):
+def dekodiere(rel, daten):
+    if ist_glb(daten):
+        return _lies_glb(io.BytesIO(daten))
+    if _ist_glb_zeiger(rel, daten):
+        raise LfsInhaltFehlt()
     art = erkenne_kodierung(daten)
     if art is None:
         return None  # binaer
@@ -263,7 +313,11 @@ def lies_commit_datei(root, rel, modus, objekt):
     if modus != "120000" and not ist_textdatei(rel):
         return None
     daten = _git(root, "cat-file", "blob", objekt)
-    return daten.decode("utf-8", "leak_cp1252") if modus == "120000" else dekodiere(daten)
+    if modus == "120000":
+        return daten.decode("utf-8", "leak_cp1252")
+    if _ist_glb_zeiger(rel, daten):
+        daten = _git(root, "cat-file", "--filters", "--path=" + rel, objekt)  # Inhalt ueber Git LFS
+    return dekodiere(rel, daten)
 
 
 def _zeilen_streamen(pfad):

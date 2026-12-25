@@ -96,13 +96,19 @@ Pfadteile werden in allen Meldungen durch `***` ersetzt (z. B. `art/***/icon.png
 `--zeige-woerter` zeigt den vollen Pfad.
 
 **Exit-Code:** 0 = keine Treffer, 1 = Treffer gefunden, 2 = Fehler (auch bei leerer Namens-
-oder Hash-Liste, fehlerhafter Hash-Zeile oder `--root` ohne Verzeichnis).
+oder Hash-Liste, fehlerhafter Hash-Zeile, `--root` ohne Verzeichnis oder nicht lesbarer Datei).
 
 - **Pfade:** Die Namen aller geprüften Dateien und ihrer Verzeichnisse werden
   geprüft, auch bei Binärdateien und `.uid`.
 - **Inhalt geprüft:** jede Datei ohne NUL-Byte, unabhängig von der Endung. Dateien mit NUL-Byte
   gelten als binär (außer Texte mit UTF-16/32-BOM); bei Dateien über 5 MB zählen dafür die
   ersten 8 KB. Der Inhalt von `.uid` wird nicht geprüft, `game/addons` gar nicht.
+- **3D-Modelle (`.glb`):** Von binären glTF-Dateien (erkannt an den Magic Bytes `glTF`, nicht an
+  der Endung) wird der komplette JSON-Chunk geprüft (Node-, Mesh-, Material-, Animationsnamen),
+  der Binärteil nicht. Die Zeilennummer zählt im JSON. Ein abgeschnittenes oder ungültiges GLB
+  gilt als nicht lesbar (Warnung, Exit-Code 2), ebenso eine `.glb`-Datei, von der nur der
+  Git-LFS-Zeiger vorliegt (dann `git lfs pull` ausführen). Mit `--staged` und `--commit`
+  wird der Inhalt über Git LFS geholt.
 - **Dateiliste:** In einem Git-Arbeitsbaum versionierte Dateien (auch in `bin`/`obj`) und
   unversionierte, nicht ignorierte Dateien, ohne Git alle Dateien. Unversionierte Dateien und
   Dateien ohne Git werden in `.git`, `.godot`, `.mono`, `bin` und `obj` übersprungen.
