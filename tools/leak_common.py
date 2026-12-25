@@ -11,6 +11,9 @@ import re
 import unicodedata
 
 MAX_WOERTER = 4
+# Mindestlaenge (Buchstaben) fuer die Zusammenschreibung mehrteiliger Eintraege;
+# kuerzere Formen fielen zu oft mit gewoehnlichen Woertern zusammen.
+MIN_ZUSAMMEN = 6
 _HASH = re.compile(r"[0-9a-f]{64}")
 
 # Ein Wort besteht nur aus Buchstaben (keine Ziffern, kein Unterstrich).
@@ -173,3 +176,16 @@ def kandidaten(text, max_woerter=MAX_WOERTER):
 def ist_auffindbar(normalisierter_name):
     """Prueft, ob leak_check diesen Namen ueberhaupt finden kann."""
     return any(k == normalisierter_name for _, k in kandidaten(normalisierter_name))
+
+
+def mit_zusammenschreibung(namen):
+    """Liefert die normalisierten Namen und zu jedem mehrteiligen zusaetzlich die
+    Form ohne Leerzeichen, Bindestriche und Apostrophe ("max mustermann" ->
+    "maxmustermann"), sofern sie mindestens MIN_ZUSAMMEN Buchstaben hat und
+    leak_check sie finden kann."""
+    ergebnis = set(namen)
+    for name in list(ergebnis):
+        zusammen = re.sub(r"[ '\-]", "", name.translate(_NACH_ASCII))
+        if zusammen != name and len(zusammen) >= MIN_ZUSAMMEN and ist_auffindbar(zusammen):
+            ergebnis.add(zusammen)
+    return ergebnis

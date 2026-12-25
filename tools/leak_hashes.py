@@ -7,6 +7,8 @@ Pro Name wird sha256(salt + normalisierter_name) geschrieben (hex, eine Zeile
 pro Hash, sortiert und ohne Duplikate, damit die Reihenfolge der Liste nicht
 durchsickert). Normalisierung: Unicode NFC, Kleinschreibung, Leerraum zu einem
 Leerzeichen zusammengefasst. Leere Zeilen und Zeilen mit '#' werden uebersprungen.
+Mehrteilige Namen bekommen einen zweiten Hash fuer die Zusammenschreibung
+("Max Mustermann" -> "maxmustermann"), wenn diese mindestens 6 Buchstaben hat.
 
 Das Skript gibt niemals Namen aus, nur Anzahlen und Zeilennummern.
 """
@@ -17,13 +19,15 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from leak_common import MAX_WOERTER, hash_name, ist_auffindbar, lies_liste, lies_salt  # noqa: E402
+from leak_common import (  # noqa: E402
+    MAX_WOERTER, hash_name, ist_auffindbar, lies_liste, lies_salt, mit_zusammenschreibung,
+)
 
 KOPFZEILE = "# leak_hashes v1: sha256(salt + name), name normalisiert (NFC, lower, Leerraum)\n"
 
 
 def erzeuge_hashes(namen, salt):
-    return sorted({hash_name(salt, name) for _, name in namen})
+    return sorted({hash_name(salt, name) for name in mit_zusammenschreibung(n for _, n in namen)})
 
 
 def main(argv=None):
@@ -48,7 +52,7 @@ def main(argv=None):
     nicht_auffindbar = [nr for nr, name in namen if not ist_auffindbar(name)]
     if nicht_auffindbar:
         print(
-            "Warnung: %d Eintrag/Eintraege kann leak_check nicht finden "
+            "Warnung: %d Eintrag/Eintraege kann leak_check nicht in dieser Schreibweise finden "
             "(mehr als %d Woerter oder Zeichen ausser Buchstaben, Leerzeichen, '-' und \"'\"). "
             "Zeilen in %s: %s"
             % (len(nicht_auffindbar), MAX_WOERTER, args.names, ", ".join(map(str, nicht_auffindbar))),
@@ -61,7 +65,7 @@ def main(argv=None):
         for h in hashes:
             f.write(h + "\n")
 
-    print("%d Hashes nach %s geschrieben." % (len(hashes), args.out), file=sys.stderr)
+    print("%d Hashes (einschliesslich Zusammenschreibungen) nach %s geschrieben." % (len(hashes), args.out), file=sys.stderr)
     return 0
 
 
