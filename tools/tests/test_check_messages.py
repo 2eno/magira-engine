@@ -40,6 +40,13 @@ class CheckMessagesTest(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "--cleanup=verbatim", "-m", nachricht)
         return self.git("rev-parse", "HEAD")
 
+    def datei(self, rel, inhalt):
+        pfad = os.path.join(self.repo, rel)
+        os.makedirs(os.path.dirname(pfad), exist_ok=True)
+        with open(pfad, "w", encoding="utf-8") as f:
+            f.write(inhalt)
+        self.git("add", "-A")
+
     def pruefe(self, base, head, repo=None, **env):
         return subprocess.run([SKRIPT, base, head, "--names", self.namen], cwd=repo or self.repo,
                               env=dict(self.env, **env), capture_output=True, text=True)
@@ -101,6 +108,81 @@ class CheckMessagesTest(unittest.TestCase):
     def test_fehler_von_leak_check(self):
         open(self.namen, "w").close()
         self.assertEqual(self.pruefe(NULL_SHA, self.base).returncode, 2)
+
+    def test_spaeter_entfernter_name_im_inhalt(self):
+        self.datei("docs/a.md", "eins\n%s\n" % NAME)
+        schlecht = self.commit("eins")
+        self.datei("docs/a.md", "eins\n")
+        head = self.commit("zwei")
+        ergebnis = self.pruefe(self.base, head)
+        self.assert_treffer(ergebnis)
+        self.assertEqual(ergebnis.stdout.splitlines(), ["commit-%s:docs/a.md:2" % schlecht])
+
+    def test_spaeter_entfernter_name_im_pfad(self):
+        self.datei("art/zorblat_quenx/icon.txt", "%s\n" % NAME)
+        schlecht = self.commit("eins")
+        self.git("rm", "-q", "-r", "art")
+        head = self.commit("zwei")
+        ergebnis = self.pruefe(self.base, head)
+        self.assert_treffer(ergebnis)
+        self.assertEqual(ergebnis.stdout.splitlines(), [
+            "commit-%s:art/***/icon.txt: Name im Pfad" % schlecht,
+            "commit-%s:art/***/icon.txt:1" % schlecht])
+
+    def test_wurzel_commit_mit_name_im_inhalt(self):
+        self.git("checkout", "-q", "--orphan", "neu")
+        self.datei("a.md", NAME + "\n")
+        wurzel = self.commit("start")
+        self.git("rm", "-q", "a.md")
+        head = self.commit("weg")
+        ergebnis = self.pruefe(NULL_SHA, head)
+        self.assert_treffer(ergebnis)
+        self.assertEqual(ergebnis.stdout.splitlines(), ["commit-%s:a.md:1" % wurzel])
+
+    def test_merge_meldet_nicht_was_schon_auf_main_ist(self):
+        self.git("checkout", "-q", "-b", "thema")
+        self.datei("b.md", "sauber\n")
+        self.commit("thema")
+        self.git("checkout", "-q", "-b", "haupt", self.base)
+        self.datei("a.md", NAME + "\n")
+        haupt = self.commit("haupt")
+        self.git("checkout", "-q", "thema")
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "haupt")
+        head = self.git("rev-parse", "HEAD")
+        ergebnis = self.pruefe(haupt, head)
+        self.assertEqual((ergebnis.returncode, ergebnis.stdout), (0, ""), ergebnis.stderr)
+
+    def test_eigene_aenderung_im_merge_commit(self):
+        self.git("checkout", "-q", "-b", "thema")
+        self.datei("b.md", "sauber\n")
+        self.commit("thema")
+        self.git("checkout", "-q", "-b", "haupt", self.base)
+        self.datei("a.md", "sauber\n")
+        self.commit("haupt")
+        self.git("merge", "-q", "--no-commit", "--no-ff", "thema")
+        self.datei("b.md", NAME + "\n")   # weicht von beiden Eltern ab
+        self.datei("neu.md", NAME + "\n")  # gibt es bei keinem Elternteil
+        schlecht = self.commit("merge")
+        self.git("rm", "-q", "b.md", "neu.md")
+        head = self.commit("weg")
+        ergebnis = self.pruefe(self.base, head)
+        self.assert_treffer(ergebnis)
+        self.assertEqual(ergebnis.stdout.splitlines(), [
+            "commit-%s:b.md:1" % schlecht, "commit-%s:neu.md:1" % schlecht])
+
+    def test_aufruf_im_unterordner_prueft_ganzen_commit(self):
+        self.datei("a.md", NAME + "\n")
+        self.datei("unter/b.md", "sauber\n")
+        head = self.commit("eins")
+        self.assert_treffer(self.pruefe(self.base, head, repo=os.path.join(self.repo, "unter")))
+
+    def test_sauberer_bereich_mit_dateien(self):
+        self.datei("a.md", "eins\n")
+        self.commit("eins")
+        self.datei("b.md", "zwei\n")
+        head = self.commit("zwei")
+        ergebnis = self.pruefe(self.base, head)
+        self.assertEqual((ergebnis.returncode, ergebnis.stdout, ergebnis.stderr), (0, "", ""))
 
     def test_workflow_gibt_pr_texte_nicht_aus(self):
         # Actions schreibt env-Werte und eingesetzte Ausdruecke im Klartext ins Log.
