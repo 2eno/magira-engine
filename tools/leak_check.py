@@ -303,8 +303,8 @@ class Pruefer:
         self._cache = {}
 
     def ist_treffer(self, wortfolge):
-        # Die Liste ist schon ASCII (lies_liste); aeltere Hash-Dateien koennen aber
-        # noch die typografische Schreibweise treffen.
+        # lies_liste liefert immer auch die ASCII-Schreibweise; damit gilt ein
+        # erlaubtes Wort fuer alle Schreibweisen.
         if nach_ascii(wortfolge) in self.erlaubt:
             return False
         ergebnis = self._cache.get(wortfolge)

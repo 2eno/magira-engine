@@ -122,9 +122,10 @@ oder Hash-Liste, fehlerhafter Hash-Zeile oder `--root` ohne Verzeichnis).
 - **Hashes neu erzeugen:** Ältere Hash-Dateien funktionieren weiter, enthalten die
   Zusammenschreibungen aber nicht. Die Datei mit `leak_hashes.py` neu erzeugen und das
   Repo-Secret `LEAK_HASHES` mit dem neuen Inhalt aktualisieren.
-- **Typografische Zeichen:** Apostrophe und Bindestriche wie in `O’Brien` gelten auch in
-  Namens- und Ignore-Liste als ASCII. Hash-Dateien aus älteren Versionen, deren Liste solche
-  Zeichen enthält, müssen neu erzeugt werden (auch das Secret `LEAK_HASHES`).
+- **Typografische Zeichen:** Einträge der Namens- und Ignore-Liste mit Zeichen wie in `O’Brien`
+  gelten auch für die ASCII-Schreibweise `O'Brien` (in der Hash-Datei zwei Hashes). Hash-Dateien
+  aus älteren Versionen, deren Liste solche Zeichen enthält, müssen neu erzeugt werden (auch das
+  Secret `LEAK_HASHES`).
 - **Große Dateien:** über 5 MB wird blockweise (~1 MB, 3 Zeilen Überlappung) geprüft,
   damit der Speicher begrenzt bleibt.
 - **Pre-Commit:** `cp scripts/pre-commit .git/hooks/pre-commit`; Pfade über `LEAK_HASHES`

@@ -434,7 +434,7 @@ class TestTypografischeListe(Basis):
                                      {"--names": (0, []), "--hashes": (0, [])})
 
     def test_ignore_gilt_auch_fuer_alte_hash_dateien(self):
-        # Vor der Umwandlung in lies_liste erzeugt: Hash der typografischen Schreibweise.
+        # Aeltere Hash-Dateien enthalten nur den Hash der typografischen Schreibweise.
         schreibe(self.hashes, hash_name(SALT.strip().encode(), "o\u2019brien") + "\n")
         argv = ["--root", self.root, "--hashes", self.hashes, "--salt", self.salt]
         code, out, _ = starte(leak_check, argv)
@@ -444,6 +444,26 @@ class TestTypografischeListe(Basis):
                 schreibe(self.erlaubt, erlaubt)
                 code, out, _ = starte(leak_check, argv + ["--ignore", self.erlaubt])
                 self.assertEqual((code, out), (0, ""))
+
+    def test_modifier_apostroph_am_wortrand(self):
+        # U+02BC ist ein Buchstabe und gehoert auch am Wortrand zum Wort.
+        for name in ("\u02bcAbd", "Ibn \u02bcAbd", "Ka\u02bc", "\u02bcAbd O\u2019Brien"):
+            with self.subTest(name=name):
+                schreibe(self.namen, name + "\n")
+                self.datei("rand.gd", "var x = %s\n" % name)
+                for modus, (code, zeilen) in self.check_beide().items():
+                    self.assertEqual((modus, code), (modus, 1))
+                    self.assertIn("rand.gd:1", zeilen)
+                schreibe(self.erlaubt, name + "\n")
+                self.assertEqual(self.check_beide("--ignore", self.erlaubt),
+                                 {"--names": (0, []), "--hashes": (0, [])})
+
+    def test_warnung_nennt_zeile_nur_einmal(self):
+        schreibe(self.namen, "O\u2019Brien\nO\u2019Brien 007\n")
+        code, _, err = starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.assertEqual(code, 0)
+        self.assertIn("Warnung: 1 Eintrag", err)
+        self.assertTrue(err.splitlines()[0].endswith(": 2"), err)
 
 
 class TestZusammenschreibung(Basis):

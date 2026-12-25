@@ -6,7 +6,8 @@
 Pro Name wird sha256(salt + normalisierter_name) geschrieben (hex, eine Zeile
 pro Hash, sortiert und ohne Duplikate, damit die Reihenfolge der Liste nicht
 durchsickert). Normalisierung: Unicode NFC, Kleinschreibung, Leerraum zu einem
-Leerzeichen zusammengefasst, typografische Apostrophe und Bindestriche zu ASCII.
+Leerzeichen zusammengefasst. Namen mit typografischen Apostrophen oder
+Bindestrichen ergeben zwei Hashes: Original und ASCII-Schreibweise.
 Leere Zeilen und Zeilen mit '#' werden uebersprungen.
 Mehrteilige Namen bekommen einen zweiten Hash fuer die Zusammenschreibung
 ("Max Mustermann" -> "maxmustermann"), wenn diese mindestens 6 Buchstaben hat.
@@ -24,7 +25,7 @@ from leak_common import (  # noqa: E402
     MAX_WOERTER, hash_name, ist_auffindbar, lies_liste, lies_salt, mit_zusammenschreibung,
 )
 
-KOPFZEILE = "# leak_hashes v1: sha256(salt + name), name normalisiert (NFC, lower, Leerraum, ASCII-Trenner)\n"
+KOPFZEILE = "# leak_hashes v1: sha256(salt + name), name normalisiert (NFC, lower, Leerraum)\n"
 
 
 def erzeuge_hashes(namen, salt):
@@ -50,7 +51,9 @@ def main(argv=None):
 
     # Warnen, wenn ein Name von leak_check nicht gefunden werden kann
     # (zu viele Woerter, Ziffern, Satzzeichen ...). Nur Zeilennummern ausgeben.
-    nicht_auffindbar = [nr for nr, name in namen if not ist_auffindbar(name)]
+    # Eine auffindbare Schreibweise je Zeile genuegt.
+    auffindbar = {nr for nr, name in namen if ist_auffindbar(name)}
+    nicht_auffindbar = sorted({nr for nr, _ in namen} - auffindbar)
     if nicht_auffindbar:
         print(
             "Warnung: %d Eintrag/Eintraege kann leak_check nicht in dieser Schreibweise finden "

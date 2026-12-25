@@ -86,16 +86,18 @@ def hash_name(salt, normalisierter_name):
 
 def lies_liste(pfad):
     """Liefert (zeilennummer, normalisierter_eintrag) fuer jede nicht-leere,
-    nicht auskommentierte Zeile. Typografische Apostrophe und Bindestriche werden
-    zu ASCII, weil der Text immer auch in dieser Fassung geprueft wird."""
+    nicht auskommentierte Zeile. Eintraege mit typografischen Apostrophen oder
+    Bindestrichen kommen zusaetzlich in ASCII-Schreibweise vor (gleiche Zeilennummer).
+    Das Original bleibt noetig: U+02BC ist ein Buchstabe, am Wortrand findet
+    kandidaten den Namen nur damit, ein "'" gehoert dort nicht zum Wort."""
     eintraege = []
     with open(pfad, encoding="utf-8-sig") as f:
         for nr, zeile in enumerate(f, 1):
             if zeile.lstrip().startswith("#"):
                 continue
-            norm = nach_ascii(normalisiere(zeile))
+            norm = normalisiere(zeile)
             if norm:
-                eintraege.append((nr, norm))
+                eintraege.extend((nr, fassung) for fassung in sorted({norm, nach_ascii(norm)}))
     return eintraege
 
 
