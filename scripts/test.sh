@@ -30,13 +30,14 @@ run_suite() {
 dotnet_tests() {
 	local results
 	results="$(mktemp -d)"
-	dotnet test --logger trx --results-directory "$results" || return 1
+	dotnet test --logger trx --results-directory "$results" || { rm -rf "$results"; return 1; }
 	# dotnet test kann mit 0 enden, obwohl keine Tests liefen ("no test is available").
 	# Die TRX-Berichte beweisen, dass Tests ausgeführt wurden.
 	local executed
 	executed="$(cat "$results"/*.trx 2>/dev/null \
 		| grep -o '<Counters [^>]*executed="[0-9]*"' | grep -o 'executed="[0-9]*"' \
 		| grep -o '[0-9]*' | awk '{n+=$1} END {print n+0}')"
+	rm -rf "$results"
 	if [[ -z "$executed" || "$executed" -le 0 ]]; then
 		echo "dotnet test hat keine Tests ausgeführt." >&2
 		return 1

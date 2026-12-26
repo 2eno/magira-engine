@@ -58,6 +58,8 @@ class GutReportCheckTest(unittest.TestCase):
         env["GODOT"] = str(self.root / "bin" / "godot")
         env["STUB_REPORT"] = stub_report
         env["STUB_TRX"] = stub_trx
+        env["TMPDIR"] = str(self.root / "tmp")
+        (self.root / "tmp").mkdir()
         return subprocess.run(
             ["bash", str(self.root / "scripts" / "test.sh")], env=env, capture_output=True, text=True
         )
@@ -98,6 +100,12 @@ class GutReportCheckTest(unittest.TestCase):
 
     def test_fails_when_dotnet_executed_no_tests(self):
         self.assert_dotnet_gate_fails(trx(0))
+
+    def test_removes_the_dotnet_results_directory(self):
+        self.add_file("game/tests/test_a.gd")
+        result = self.run_test_sh(report("tests/test_a.gd"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list((self.root / "tmp").rglob("*.trx")), [])
 
 
 if __name__ == "__main__":

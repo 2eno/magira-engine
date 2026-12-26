@@ -16,8 +16,11 @@ Eine [Godot 4](https://godotengine.org/).NET-Spiel-Engine mit C#-Codebasis und G
 ├── game/                  # Godot-Projekt
 │   ├── game.csproj        # C#-Projekt (net8.0)
 │   ├── project.godot      # Godot-Projektkonfiguration
+│   ├── Logic/             # C#-Logik ohne Godot-Abhängigkeit
 │   ├── addons/gut/        # GUT-Testframework (importiert)
 │   └── tests/             # GUT-Tests (.gd)
+├── tests/
+│   └── Game.Tests/        # xUnit-Tests für game/Logic (net8.0)
 ├── scripts/
 │   ├── check-messages     # Prüft Commits (Nachrichten, Dateien) und PR-Texte (CI)
 │   └── test.sh            # Startet alle Tests (dotnet, GUT, Python)
@@ -45,11 +48,11 @@ Das Skript führt drei Test-Suiten nacheinander aus:
 
 | Suite | Beschreibung | Voraussetzung |
 |-------|-------------|----------------|
-| `dotnet test` | C#-Build-Prüfung (.NET) | .NET SDK |
+| `dotnet test` | xUnit-Tests in `tests/Game.Tests` (.NET) | .NET SDK |
 | `GUT (game/tests)` | Godot-Szenario-Tests (headless) | `godot-mono` |
 | `Python (tools/tests)` | Unit-Tests für Leak-Tools | Python 3 |
 
-> **Hinweis:** `dotnet test` prüft derzeit nur den Build (keine C#-Tests vorhanden). Die GUT-Suite enthält einen Rauchtest in `game/tests/test_smoke.gd`.
+> **Hinweis:** `dotnet test` führt die xUnit-Tests in `tests/Game.Tests` aus; `scripts/test.sh` schlägt fehl, wenn dabei kein Test ausgeführt wurde. Die GUT-Suite enthält einen Rauchtest in `game/tests/test_smoke.gd`.
 
 Einzelne Suiten lassen sich ebenfalls ausführen:
 
