@@ -345,6 +345,17 @@ class TestNichtAuflistbar(Basis):
         self.assertIn("a/***", err)
         self.assertNotIn("zorbo", (out + err).lower())
 
+    def test_gelisteter_name_wird_mit_hashes_maskiert(self):
+        starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.sperre("a/zorbo_quarz")
+        code, out, err = starte(
+            leak_check, ["--root", self.root, "--hashes", self.hashes, "--salt", self.salt])
+        self.assertEqual(code, 2)
+        self.assertIn("Verzeichnis a/*** nicht auflistbar", err)
+        for teil in ("zorbo", "quarz"):
+            self.assertNotIn(teil, out.lower())
+            self.assertNotIn(teil, err.lower())
+
     def test_ignorierte_ordner_zaehlen_nicht(self):
         self.sperre("obj")
         self.sperre("game/addons")
