@@ -30,7 +30,7 @@ run_suite() {
 dotnet_tests() {
 	local results
 	results="$(mktemp -d)"
-	dotnet test --logger "trx;LogFileName=dotnet.trx" --results-directory "$results" || return 1
+	dotnet test --logger trx --results-directory "$results" || return 1
 	# dotnet test kann mit 0 enden, obwohl keine Tests liefen ("no test is available").
 	# Die TRX-Berichte beweisen, dass Tests ausgeführt wurden.
 	local executed
