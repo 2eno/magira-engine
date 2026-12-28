@@ -50,13 +50,15 @@ das Wort dazu und der Pfad wird vollstaendig angezeigt.
 
 Exit-Code: 0 = keine Treffer, 1 = Treffer, 2 = Fehler (auch bei leerer Namens- oder
 Hash-Liste, fehlerhafter Hash-Zeile, --root ohne Verzeichnis oder wenn eine Datei nicht
-lesbar war und deshalb nicht geprueft werden konnte; Treffer haben dann Vorrang: 1).
+lesbar bzw. ein Verzeichnis nicht auflistbar war und deshalb nicht geprueft werden
+konnte; Treffer haben dann Vorrang: 1).
 """
 
 import argparse
 import codecs
 import io
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -119,9 +121,13 @@ def ist_textdatei(relpfad):
     return os.path.splitext(relpfad)[1].lower() not in IGNORIERTE_ENDUNGEN
 
 
-def dateien_im_baum(root, praefix=""):
-    """Alle Dateien unter root/praefix, ohne Git."""
-    for ordner, unterordner, dateien in os.walk(os.path.join(root, praefix)):
+def dateien_im_baum(root, unlistbar, praefix=""):
+    """Alle Dateien unter root/praefix, ohne Git.
+    Nicht auflistbare Verzeichnisse kommen in die Menge unlistbar."""
+    def merke(fehler):
+        unlistbar.add(os.path.relpath(fehler.filename, root).replace(os.sep, "/"))
+
+    for ordner, unterordner, dateien in os.walk(os.path.join(root, praefix), onerror=merke):
         rel_ordner = os.path.relpath(ordner, root).replace(os.sep, "/")
         rel_ordner = "" if rel_ordner == "." else rel_ordner + "/"
         unterordner[:] = sorted(
@@ -144,7 +150,22 @@ def _git_pfade(root, *args):
     return _git(root, *args).decode("utf-8", "surrogateescape").split("\0")
 
 
-def git_dateien(root):
+def _git_unversionierte(root, unlistbar):
+    """Unversionierte, nicht ignorierte Dateien. Ein nicht auflistbares Verzeichnis
+    meldet Git nur als Warnung (Exit-Code 0); es kommt in die Menge unlistbar."""
+    lauf = subprocess.run(["git", "-C", root, "ls-files", "-z", "--others", "--exclude-standard"],
+                          check=True, capture_output=True, env=dict(os.environ, LC_ALL="C"))
+    # Die Pfade in Warnungen gelten ab der Wurzel des Arbeitsbaums, nicht ab root.
+    praefix = _git(root, "rev-parse", "--show-prefix").rstrip(b"\n")
+    muster = rb"^warning: could not open directory '" + re.escape(praefix) + rb"(.*?)/?': "
+    for ordner in re.findall(muster, lauf.stderr, re.MULTILINE):
+        ordner = ordner.decode("utf-8", "surrogateescape")
+        if IGNORIERTE_ORDNER.isdisjoint(ordner.split("/")) and not ist_ausgeschlossen(ordner):
+            unlistbar.add(ordner)
+    return lauf.stdout.decode("utf-8", "surrogateescape").split("\0")
+
+
+def git_dateien(root, unlistbar):
     """Versionierte Dateien unter root, dazu unversionierte, die weder ignoriert
     sind noch in IGNORIERTE_ORDNER liegen.
     None, wenn root in keinem Git-Arbeitsbaum liegt (oder Git fehlt)."""
@@ -154,17 +175,17 @@ def git_dateien(root):
     except (OSError, subprocess.CalledProcessError):
         return None
     versioniert = _git_pfade(root, "ls-files", "-z", "--cached")
-    unversioniert = _git_pfade(root, "ls-files", "-z", "--others", "--exclude-standard")
+    unversioniert = _git_unversionierte(root, unlistbar)
     return sorted(set(filter(None, versioniert + [
         rel for rel in unversioniert if IGNORIERTE_ORDNER.isdisjoint(rel.split("/")[:-1])])))
 
 
-def zu_pruefende_dateien(root):
-    dateien = git_dateien(root)
+def zu_pruefende_dateien(root, unlistbar):
+    dateien = git_dateien(root, unlistbar)
     # Leer auch dann, wenn root selbst von einem aeusseren Repo ignoriert wird:
     # dann nicht stillschweigend nichts pruefen.
     if not dateien:
-        yield from dateien_im_baum(root)
+        yield from dateien_im_baum(root, unlistbar)
         return
     for rel in dateien:
         rel = rel.rstrip("/")  # eingebettete Repos meldet Git als "ordner/"
@@ -174,7 +195,7 @@ def zu_pruefende_dateien(root):
         # Submodul oder eingebettetes Repo. Symlinks auf Ordner nicht verfolgen,
         # nur ihr Name und ihr Zieltext werden geprueft.
         if os.path.isdir(pfad) and not os.path.islink(pfad):
-            yield from dateien_im_baum(root, rel)
+            yield from dateien_im_baum(root, unlistbar, rel)
             continue
         try:
             os.lstat(pfad)
@@ -493,13 +514,14 @@ def main(argv=None):
     eigene = {os.path.realpath(p) for p in (args.names, args.hashes, args.salt, args.ignore) if p}
 
     praefix = ""
+    unlistbar = set()
     try:
         if args.commit is not None:
             sha = commit_sha(root, args.commit)
             praefix = "commit-%s:" % sha
             dateien = commit_dateien(root, sha)
         else:
-            dateien = list(gestagte_dateien(root) if args.staged else zu_pruefende_dateien(root))
+            dateien = list(gestagte_dateien(root) if args.staged else zu_pruefende_dateien(root, unlistbar))
     except (OSError, subprocess.CalledProcessError) as e:
         # Ohne str(e): die Meldung enthielte den Pfad.
         print("Fehler beim Auflisten der Dateien (%s)" % e.__class__.__name__, file=sys.stderr)
@@ -551,11 +573,16 @@ def main(argv=None):
                 print("%s:%d" % (anzeige, zeile))
             treffer_gesamt += len(zeilen)
 
+    for rel in sorted(unlistbar):
+        anzeige = druckbar(rel if args.zeige_woerter else maskiere(rel, pruefer.pruefe_pfad(rel)[1]))
+        print("Warnung: Verzeichnis %s nicht auflistbar" % anzeige, file=sys.stderr)
+
     if treffer_gesamt:
         print("%d Treffer in %d Datei(en)." % (treffer_gesamt, dateien_mit_treffern), file=sys.stderr)
         return 1
-    if nicht_lesbar:
-        print("%d Datei(en) nicht lesbar, Pruefung unvollstaendig." % nicht_lesbar, file=sys.stderr)
+    if nicht_lesbar or unlistbar:
+        print("%d Datei(en) und %d Verzeichnis(se) nicht lesbar, Pruefung unvollstaendig."
+              % (nicht_lesbar, len(unlistbar)), file=sys.stderr)
         return 2
     return 0
 

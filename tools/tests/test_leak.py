@@ -304,6 +304,84 @@ class TestLeakCheck(Basis):
         self.assertEqual(cm.exception.code, 2)
 
 
+@unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "braucht Nicht-root")
+class TestNichtAuflistbar(Basis):
+    """Verzeichnisse ohne Leserecht machen die Pruefung unvollstaendig."""
+
+    def setUp(self):
+        super().setUp()
+        schreibe(self.namen, "Zorbo Quarz\n")
+        self.datei("sauber.txt", "Nichts\n")
+
+    def sperre(self, rel):
+        pfad = os.path.join(self.root, rel)
+        os.makedirs(pfad)
+        os.chmod(pfad, 0o000)
+        self.addCleanup(os.chmod, pfad, 0o755)
+
+    def git_init(self):
+        subprocess.run(["git", "-C", self.root, "init", "-q"], check=True, capture_output=True)
+
+    def check(self, root=None):
+        return starte(leak_check, ["--root", root or self.root, "--names", self.namen])
+
+    def test_ohne_treffer_exit_2(self):
+        self.sperre("zu")
+        code, _, err = self.check()
+        self.assertEqual(code, 2)
+        self.assertIn("Verzeichnis zu nicht auflistbar", err)
+
+    def test_treffer_haben_vorrang(self):
+        self.sperre("zu")
+        self.datei("treffer.txt", "Zorbo Quarz\n")
+        code, _, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("Verzeichnis zu nicht auflistbar", err)
+
+    def test_gelisteter_name_wird_maskiert(self):
+        self.sperre("a/zorbo_quarz")
+        code, out, err = self.check()
+        self.assertEqual(code, 2)
+        self.assertIn("a/***", err)
+        self.assertNotIn("zorbo", (out + err).lower())
+
+    def test_gelisteter_name_wird_mit_hashes_maskiert(self):
+        starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.sperre("a/zorbo_quarz")
+        code, out, err = starte(
+            leak_check, ["--root", self.root, "--hashes", self.hashes, "--salt", self.salt])
+        self.assertEqual(code, 2)
+        self.assertIn("Verzeichnis a/*** nicht auflistbar", err)
+        for teil in ("zorbo", "quarz"):
+            self.assertNotIn(teil, out.lower())
+            self.assertNotIn(teil, err.lower())
+
+    def test_ignorierte_ordner_zaehlen_nicht(self):
+        self.sperre("obj")
+        self.sperre("game/addons")
+        code, _, err = self.check()
+        self.assertEqual(code, 0, err)
+
+    @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+    def test_git_arbeitsbaum(self):
+        self.git_init()
+        self.sperre("unter/zu")
+        self.datei("unter/sauber.txt", "Nichts\n")
+        for root, erwartet in ((self.root, "unter/zu"), (os.path.join(self.root, "unter"), "zu")):
+            code, _, err = self.check(root)
+            self.assertEqual(code, 2)
+            self.assertIn("Verzeichnis %s nicht auflistbar" % erwartet, err)
+
+    @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+    def test_git_ignorierte_ordner_zaehlen_nicht(self):
+        self.git_init()
+        self.datei(".gitignore", "cache/\n")
+        for rel in ("cache", "a/obj", "game/addons"):
+            self.sperre(rel)
+        code, _, err = self.check()
+        self.assertEqual(code, 0, err)
+
+
 class TestNichtsZuPruefen(Basis):
     """Faelle, in denen nichts geprueft wuerde, muessen mit Exit-Code 2 enden."""
 
