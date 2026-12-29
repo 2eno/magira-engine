@@ -14,6 +14,10 @@ MAX_WOERTER = 4
 # Mindestlaenge (Buchstaben) fuer die Zusammenschreibung mehrteiliger Eintraege;
 # kuerzere Formen fielen zu oft mit gewoehnlichen Woertern zusammen.
 MIN_ZUSAMMEN = 6
+# Formatversion der Hash-Datei. Erhoehen, sobald leak_hashes.py neue Arten von
+# Hashes erzeugt, damit leak_check vor aelteren Dateien warnt.
+HASH_VERSION = 2
+_KOPF_VERSION = re.compile(r"#\s*leak_hashes v([0-9]{1,9})\b")
 _HASH = re.compile(r"[0-9a-f]{64}")
 
 # Ein Wort besteht nur aus Buchstaben (keine Ziffern, kein Unterstrich).
@@ -112,17 +116,22 @@ def lies_liste(pfad):
 
 
 def lies_hashes(pfad):
+    """Liefert (hashes, formatversion); die Version ist None ohne Kopfzeile."""
     hashes = set()
+    version = None
     with open(pfad, encoding="utf-8-sig") as f:
         for nr, zeile in enumerate(f, 1):
             zeile = zeile.strip().lower()
             if not zeile or zeile.startswith("#"):
+                kopf = _KOPF_VERSION.match(zeile)
+                if kopf and version is None:
+                    version = int(kopf.group(1))
                 continue
             if not _HASH.fullmatch(zeile):
                 # Ohne Zeileninhalt: er koennte ein Name im Klartext sein.
                 raise ValueError("%s, Zeile %d: kein SHA-256-Hash (64 Hex-Zeichen)" % (pfad, nr))
             hashes.add(zeile)
-    return hashes
+    return hashes, version
 
 
 def _zeilenanfaenge(text):
