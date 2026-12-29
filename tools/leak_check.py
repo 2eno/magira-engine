@@ -37,6 +37,9 @@ aufgeloesten \\uXXXX-Escapes (z. B. aus json.dump) und XML-/HTML-Zeichenreferenz
 Mehrteilige Eintraege gelten auch zusammengeschrieben ("Max Mustermann" trifft
 "maxmustermann"), wenn diese Form mindestens 6 Buchstaben hat. Hash-Dateien
 enthalten diese Formen nur, wenn leak_hashes.py sie mit erzeugt hat.
+Passt die Formatversion in der Kopfzeile der Hash-Datei nicht (aelter, neuer oder
+fehlt), erscheint eine Warnung auf stderr, ausser bei --message und --commit. Der
+Exit-Code bleibt gleich.
 
 Geprueft werden auch die Datei- und Verzeichnisnamen all dieser Dateien,
 unabhaengig von Endung und Inhalt (auch bei .uid). Symlinks werden nicht verfolgt;
@@ -66,8 +69,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from leak_common import (  # noqa: E402
-    MAX_WOERTER, hash_name, kandidaten, lies_hashes, lies_liste, lies_salt, mit_zusammenschreibung, nach_ascii,
-    nicht_auffindbare_zeilen,
+    HASH_VERSION, MAX_WOERTER, hash_name, kandidaten, lies_hashes, lies_liste, lies_salt, mit_zusammenschreibung,
+    nach_ascii, nicht_auffindbare_zeilen,
 )
 
 # Dateien ueber dieser Groesse werden blockweise geprueft statt komplett geladen.
@@ -452,6 +455,19 @@ def pruefe_gross(pruefer, text_oder_zeilen):
     return sorted(treffer)
 
 
+def warne_bei_anderer_version(version):
+    """Ohne Inhalt und Pfad der Hash-Datei: beide koennten einen Namen enthalten."""
+    if version == HASH_VERSION:
+        return
+    if version is None or version < HASH_VERSION:
+        grund = ("hat eine aeltere Formatversion oder keine Kopfzeile, neuere Schreibweisen "
+                 "werden nicht geprueft. Mit leak_hashes.py neu erzeugen")
+    else:
+        grund = ("hat eine neuere Formatversion als dieses leak_check. Tools aktualisieren, "
+                 "dann mit leak_hashes.py neu erzeugen")
+    print("Warnung: Hash-Datei %s und das Secret LEAK_HASHES aktualisieren." % grund, file=sys.stderr)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     quelle = parser.add_mutually_exclusive_group(required=True)
@@ -493,7 +509,8 @@ def main(argv=None):
                     file=sys.stderr,
                 )
         else:
-            pruefer = Pruefer(hashes=lies_hashes(args.hashes), salt=lies_salt(args.salt), erlaubt=erlaubt)
+            hashes, version = lies_hashes(args.hashes)
+            pruefer = Pruefer(hashes=hashes, salt=lies_salt(args.salt), erlaubt=erlaubt)
     except (OSError, ValueError) as e:
         print("Fehler: %s" % e, file=sys.stderr)
         return 2
@@ -521,6 +538,10 @@ def main(argv=None):
             for zeile in sorted({z for z, _ in treffer}):
                 print("%s:%d" % (datei, zeile))
         return 1 if treffer else 0
+
+    # Nicht bei --message und --commit: check-messages ruft beide je Lauf mehrfach auf.
+    if args.hashes and args.commit is None:
+        warne_bei_anderer_version(version)
 
     # Die Eingabedateien selbst nicht durchsuchen, falls sie im Baum liegen.
     eigene = {os.path.realpath(p) for p in (args.names, args.hashes, args.salt, args.ignore) if p}

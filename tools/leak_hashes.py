@@ -23,10 +23,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from leak_common import (  # noqa: E402
-    MAX_WOERTER, hash_name, lies_liste, lies_salt, mit_zusammenschreibung, nicht_auffindbare_zeilen,
+    HASH_VERSION, MAX_WOERTER, hash_name, lies_liste, lies_salt, mit_zusammenschreibung, nicht_auffindbare_zeilen,
 )
 
-KOPFZEILE = "# leak_hashes v1: sha256(salt + name), name normalisiert (NFC, lower, Leerraum)\n"
+KOPFZEILE = "# leak_hashes v%d: sha256(salt + name), name normalisiert (NFC, lower, Leerraum)\n" % HASH_VERSION
 
 
 def erzeuge_hashes(namen, salt):

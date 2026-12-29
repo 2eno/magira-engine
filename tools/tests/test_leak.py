@@ -478,6 +478,76 @@ class TestNichtsZuPruefen(Basis):
         self.assertFalse(os.path.exists(self.hashes))
 
 
+class TestHashVersion(Basis):
+    KOPF_V1 = "# leak_hashes v1: sha256(salt + name), name normalisiert (NFC, lower, Leerraum)\n"
+
+    def setUp(self):
+        super().setUp()
+        self.datei("a.gd", "Zorbo\n")
+        self.eintrag = hash_name(SALT.strip().encode(), "zorbo") + "\n"
+
+    def check(self, *extra):
+        return starte(leak_check, ["--root", self.root, "--hashes", self.hashes, "--salt", self.salt] + list(extra))
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+                              + list(args), check=True, capture_output=True, text=True).stdout.strip()
+
+    def warnungen(self, err):
+        return [z for z in err.splitlines() if z.startswith("Warnung: Hash-Datei")]
+
+    def pruefe_warnung(self, kopf, *extra):
+        for inhalt, erwartet in (("Zorbo\n", 1), ("sauber\n", 0)):
+            with self.subTest(kopf=kopf, code=erwartet):
+                self.datei("a.gd", inhalt)
+                if "--staged" in extra:
+                    self.git("add", "a.gd")
+                schreibe(self.hashes, kopf + self.eintrag)
+                code, _, err = self.check(*extra)
+                self.assertEqual(code, erwartet, err)
+                self.assertEqual(len(self.warnungen(err)), 1, err)
+                self.assertIn("leak_hashes.py", self.warnungen(err)[0])
+                self.assertIn("LEAK_HASHES", self.warnungen(err)[0])
+
+    def test_alte_oder_fehlende_kopfzeile(self):
+        self.pruefe_warnung(self.KOPF_V1)
+        self.pruefe_warnung("")
+
+    def test_neuere_version(self):
+        self.pruefe_warnung("# leak_hashes v%d: neu\n" % (leak_common.HASH_VERSION + 1))
+
+    def test_staged(self):
+        self.git("init", "-q")
+        self.pruefe_warnung(self.KOPF_V1, "--staged")
+
+    def test_frisch_erzeugte_datei_ohne_warnung(self):
+        code, _, err = starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.assertEqual(code, 0, err)
+        code, _, err = self.check()
+        self.assertEqual(code, 1, err)
+        self.assertEqual(self.warnungen(err), [])
+
+    def test_warnung_ohne_dateiinhalt(self):
+        schreibe(self.hashes, "# Quarzfeld\n# leak_hashes v1: Pfeffer\n" + self.eintrag)
+        _, _, err = self.check()
+        self.assertEqual(len(self.warnungen(err)), 1, err)
+        for inhalt in ("Quarzfeld", "Pfeffer", self.eintrag.strip()):
+            self.assertNotIn(inhalt, err)
+
+    def test_message_und_commit_ohne_warnung(self):
+        schreibe(self.hashes, self.KOPF_V1 + self.eintrag)
+        self.git("init", "-q")
+        self.git("add", "a.gd")
+        self.git("commit", "-q", "-m", "start")
+        nachricht = os.path.join(self.eingabe, "nachricht")
+        schreibe(nachricht, "Zorbo\n")
+        for extra in (("--message", nachricht), ("--commit", self.git("rev-parse", "HEAD"))):
+            with self.subTest(modus=extra[0]):
+                code, _, err = self.check(*extra)
+                self.assertEqual(code, 1, err)
+                self.assertEqual(self.warnungen(err), [])
+
+
 class TestSchreibvarianten(Basis):
     VARIANTEN = ("jean_luc", "JeanLuc", "JEAN_LUC", "Jean\u2011Luc", "O\u2019Brien")
 

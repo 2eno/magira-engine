@@ -131,6 +131,11 @@ oder Hash-Liste, fehlerhafter Hash-Zeile, `--root` ohne Verzeichnis oder nicht l
 - **Hashes neu erzeugen:** Ältere Hash-Dateien funktionieren weiter, enthalten die
   Zusammenschreibungen aber nicht. Die Datei mit `leak_hashes.py` neu erzeugen und das
   Repo-Secret `LEAK_HASHES` mit dem neuen Inhalt aktualisieren.
+- **Formatversion:** Die Kopfzeile der Hash-Datei nennt die Version (`leak_hashes v2`).
+  Ist sie älter oder neuer als die der Tools oder fehlt die Kopfzeile, warnt `leak_check`
+  auf stderr (im Full-Tree-Lauf und mit `--staged`, nicht mit `--message` und `--commit`).
+  Der Exit-Code bleibt gleich. Bei älterer Version die Datei neu erzeugen und das Secret
+  `LEAK_HASHES` aktualisieren, bei neuerer zuerst die Tools aktualisieren.
 - **Typografische Zeichen:** Einträge der Namens- und Ignore-Liste mit Zeichen wie in `O’Brien`
   gelten auch für die ASCII-Schreibweise `O'Brien` (in der Hash-Datei zwei Hashes). Hash-Dateien
   aus älteren Versionen, deren Liste solche Zeichen enthält, müssen neu erzeugt werden (auch das
