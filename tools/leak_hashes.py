@@ -7,7 +7,8 @@ Pro Name wird sha256(salt + normalisierter_name) geschrieben (hex, eine Zeile
 pro Hash, sortiert und ohne Duplikate, damit die Reihenfolge der Liste nicht
 durchsickert). Normalisierung: Unicode NFC, Kleinschreibung, Leerraum zu einem
 Leerzeichen zusammengefasst. Namen mit typografischen Apostrophen oder
-Bindestrichen ergeben zwei Hashes: Original und ASCII-Schreibweise.
+Bindestrichen ergeben zwei Hashes: Original und ASCII-Schreibweise. Namen mit
+Umlauten oder ß bekommen weitere Hashes fuer ae/oe/ue/ss und nur ss.
 Leere Zeilen und Zeilen mit '#' werden uebersprungen.
 Mehrteilige Namen bekommen einen zweiten Hash fuer die Zusammenschreibung
 ("Max Mustermann" -> "maxmustermann"), wenn diese mindestens 6 Buchstaben hat.
