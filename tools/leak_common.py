@@ -33,6 +33,13 @@ _NACH_ASCII = str.maketrans({
     "\u2018": "'", "\u2019": "'", "\u02bc": "'", "\uff07": "'",
     "\u2010": "-", "\u2011": "-", "\ufe63": "-", "\uff0d": "-",
 })
+# Umschrift fuer Dateinamen und Bezeichner. Nur fuer Listeneintraege (nach
+# normalisiere, daher reichen Kleinbuchstaben). Die zweite Fassung deckt
+# "JÖRG WEISS" ab: nur ß wird ersetzt, die Umlaute bleiben.
+_UMSCHRIFTEN = (
+    str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}),
+    str.maketrans({"ß": "ss"}),
+)
 # \uXXXX wie in JSON, C# und GDScript; ein Surrogatpaar zaehlt als ein Zeichen.
 _ESCAPE = re.compile(
     r"\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})"
@@ -87,7 +94,8 @@ def hash_name(salt, normalisierter_name):
 def lies_liste(pfad):
     """Liefert (zeilennummer, normalisierter_eintrag) fuer jede nicht-leere,
     nicht auskommentierte Zeile. Eintraege mit typografischen Apostrophen oder
-    Bindestrichen kommen zusaetzlich in ASCII-Schreibweise vor (gleiche Zeilennummer).
+    Bindestrichen kommen zusaetzlich in ASCII-Schreibweise vor, Eintraege mit
+    Umlauten oder ß zusaetzlich als ae/oe/ue/ss und nur mit ss (gleiche Zeilennummer).
     Das Original bleibt noetig: U+02BC ist ein Buchstabe, am Wortrand findet
     kandidaten den Namen nur damit, ein "'" gehoert dort nicht zum Wort."""
     eintraege = []
@@ -97,7 +105,9 @@ def lies_liste(pfad):
                 continue
             norm = normalisiere(zeile)
             if norm:
-                eintraege.extend((nr, fassung) for fassung in sorted({norm, nach_ascii(norm)}))
+                fassungen = {norm, nach_ascii(norm)}
+                fassungen |= {f.translate(t) for f in fassungen for t in _UMSCHRIFTEN}
+                eintraege.extend((nr, fassung) for fassung in sorted(fassungen))
     return eintraege
 
 

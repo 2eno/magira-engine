@@ -135,6 +135,14 @@ oder Hash-Liste, fehlerhafter Hash-Zeile, `--root` ohne Verzeichnis oder nicht l
   gelten auch für die ASCII-Schreibweise `O'Brien` (in der Hash-Datei zwei Hashes). Hash-Dateien
   aus älteren Versionen, deren Liste solche Zeichen enthält, müssen neu erzeugt werden (auch das
   Secret `LEAK_HASHES`).
+- **Umlaute und ß:** Einträge der Namens- und Ignore-Liste gelten auch in ASCII-Umschrift
+  (ä→ae, ö→oe, ü→ue, ß→ss): `Jörg Müller` trifft auch `joerg_mueller`, `JoergMueller` und
+  `Joerg Mueller`, `Weißhaupt` auch `Weisshaupt` und `WEISSHAUPT`. Zusätzlich wird nur ß→ss
+  ersetzt, damit `Jörg Weiß` auch `JÖRG WEISS` trifft. Nicht erkannt werden gemischte
+  Schreibweisen (`Jörg Mueller`) und weggelassene Umlautpunkte (`Jorg Muller`); umgekehrt
+  trifft ein Eintrag `Joerg` nicht `Jörg`. Hash-Dateien aus älteren Versionen enthalten die
+  Umschriften nicht: Wenn die Liste Umlaute oder ß enthält, die Datei mit `leak_hashes.py`
+  neu erzeugen und das Repo-Secret `LEAK_HASHES` mit dem neuen Inhalt aktualisieren.
 - **Große Dateien:** über 5 MB wird blockweise (~1 MB, 3 Zeilen Überlappung) geprüft,
   damit der Speicher begrenzt bleibt.
 - **Pre-Commit:** `cp scripts/pre-commit .git/hooks/pre-commit`; Pfade über `LEAK_HASHES`

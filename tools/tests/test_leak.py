@@ -135,7 +135,7 @@ class TestLeakHashes(Basis):
         self.assertEqual(code, 0)
         with open(self.hashes, encoding="utf-8") as f:
             zeilen = [z.strip() for z in f if not z.startswith("#")]
-        self.assertEqual(len(zeilen), 8)  # 5 Eintraege + 3 Zusammenschreibungen
+        self.assertEqual(len(zeilen), 10)  # 5 Eintraege + 3 Zusammenschreibungen + 2 Umschriften ("ü")
         self.assertEqual(zeilen, sorted(zeilen))
         self.assertIn(hash_name(b"test-salt-1234", "brunhilde quarzfeld"), zeilen)
         self.assertNotIn("brunhilde", (out + err).lower())
@@ -544,6 +544,73 @@ class TestTypografischeListe(Basis):
         self.assertEqual(code, 0)
         self.assertIn("Warnung: 1 Eintrag", err)
         self.assertTrue(err.splitlines()[0].endswith(": 2"), err)
+
+
+class TestUmschrift(Basis):
+    """Umlaute und ß in Listeneintraegen gelten auch als ae/oe/ue/ss."""
+
+    LISTE = "Jörg Müller\nWeißhaupt\nJörg Weiß\n"
+    SCHREIBWEISEN = (
+        "Jörg Müller", "joerg_mueller", "JoergMueller", "Joerg Mueller",
+        "Weißhaupt", "Weisshaupt", "WEISSHAUPT", "JÖRG WEISS", "joerg_weiss",
+    )
+    PFADE = ("joerg_mueller.png", "JoergMueller.png", "Joerg Mueller.png",
+             "Weisshaupt.png", "WEISSHAUPT/leer.png", "JÖRG WEISS.png")
+
+    def setUp(self):
+        super().setUp()
+        schreibe(self.namen, self.LISTE)
+        self.erlaubt = os.path.join(self.eingabe, "erlaubt.txt")
+
+    def check_beide(self, *extra):
+        """Liefert {modus: (code, zeilen)} fuer --names und --hashes."""
+        code, _, err = starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.assertEqual(code, 0)
+        self.assertNotIn("Warnung", err)
+        ergebnis = {}
+        for modus in (("--names", self.namen), ("--hashes", self.hashes, "--salt", self.salt)):
+            code, out, _ = starte(leak_check, ["--root", self.root, "--zeige-woerter", *modus, *extra])
+            # Nur Fundstellen ohne das Wort: eine Stelle kann auf mehrere Arten treffen.
+            ergebnis[modus[0]] = (code, sorted({z.rsplit(": ", 1)[0] for z in out.splitlines()}))
+        return ergebnis
+
+    def erwarte(self, fundstellen, *extra):
+        ergebnis = (1 if fundstellen else 0, sorted(fundstellen))
+        self.assertEqual(self.check_beide(*extra), {"--names": ergebnis, "--hashes": ergebnis})
+
+    def test_inhalt(self):
+        for i, schreibweise in enumerate(self.SCHREIBWEISEN):
+            self.datei("v%d.gd" % i, "var x = %s\n" % schreibweise)
+        self.erwarte(["v%d.gd:1" % i for i in range(len(self.SCHREIBWEISEN))])
+
+    def test_pfade(self):
+        for pfad in self.PFADE:
+            self.datei(pfad, b"\0", binaer=True)
+        self.erwarte(["%s: Name im Pfad" % pfad for pfad in self.PFADE])
+
+    def test_ignore_unterdrueckt_alle_schreibweisen(self):
+        for i, schreibweise in enumerate(self.SCHREIBWEISEN):
+            self.datei("v%d.gd" % i, "var x = %s\n" % schreibweise)
+        for pfad in self.PFADE:
+            self.datei(pfad, b"\0", binaer=True)
+        schreibe(self.erlaubt, self.LISTE)
+        self.erwarte([], "--ignore", self.erlaubt)
+
+    def test_nfd_und_grosses_eszett_in_der_liste(self):
+        schreibe(self.namen, unicodedata.normalize("NFD", "Jörg Müller") + "\nWEI\u1e9eHAUPT\n")
+        self.datei("a.gd", "joergmueller\nweisshaupt\n")
+        self.erwarte(["a.gd:1", "a.gd:2"])
+
+    def test_keine_umlautpunkte_entfernen(self):
+        self.datei("a.gd", "Jorg Muller\n")
+        self.erwarte([])
+
+    def test_warnung_nennt_zeile_nur_einmal(self):
+        schreibe(self.namen, "Jörg Weiß 007\n")
+        code, _, err = starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.assertEqual(code, 0)
+        self.assertIn("Warnung: 1 Eintrag", err)
+        self.assertTrue(err.splitlines()[0].endswith(": 1"), err)
 
 
 class TestZusammenschreibung(Basis):
