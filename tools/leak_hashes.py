@@ -22,7 +22,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from leak_common import (  # noqa: E402
-    MAX_WOERTER, hash_name, ist_auffindbar, lies_liste, lies_salt, mit_zusammenschreibung,
+    MAX_WOERTER, hash_name, lies_liste, lies_salt, mit_zusammenschreibung, nicht_auffindbare_zeilen,
 )
 
 KOPFZEILE = "# leak_hashes v1: sha256(salt + name), name normalisiert (NFC, lower, Leerraum)\n"
@@ -51,9 +51,7 @@ def main(argv=None):
 
     # Warnen, wenn ein Name von leak_check nicht gefunden werden kann
     # (zu viele Woerter, Ziffern, Satzzeichen ...). Nur Zeilennummern ausgeben.
-    # Eine auffindbare Schreibweise je Zeile genuegt.
-    auffindbar = {nr for nr, name in namen if ist_auffindbar(name)}
-    nicht_auffindbar = sorted({nr for nr, _ in namen} - auffindbar)
+    nicht_auffindbar = nicht_auffindbare_zeilen(namen)
     if nicht_auffindbar:
         print(
             "Warnung: %d Eintrag/Eintraege kann leak_check nicht in dieser Schreibweise finden "
