@@ -22,7 +22,7 @@ Eine [Godot 4](https://godotengine.org/).NET-Spiel-Engine mit C#-Codebasis und G
 ├── tests/
 │   └── Game.Tests/        # xUnit-Tests für game/Logic (net8.0)
 ├── scripts/
-│   ├── check-messages     # Prüft Commits (Nachrichten, Dateien) und PR-Texte (CI)
+│   ├── check-messages     # Prüft Commits (Nachrichten, Dateien), PR-Texte und Branch-Namen (CI)
 │   └── test.sh            # Startet alle Tests (dotnet, GUT, Python)
 ├── tools/
 │   ├── leak_check.py      # Sucht nach Namen in Quelldateien
@@ -148,13 +148,15 @@ oder Hash-Liste, fehlerhafter Hash-Zeile, `--root` ohne Verzeichnis oder nicht l
 - **CI:** Job `leak-check` läuft, wenn die Repo-Secrets `LEAK_HASHES` (Dateiinhalt) und
   `LEAK_SALT` (Dateiinhalt) gesetzt sind, sonst wird er mit Hinweis übersprungen.
   Er prüft den Dateibaum und über `scripts/check-messages` alle Commits des PRs bzw. Pushes
-  sowie PR-Titel und -Text (auch nach deren Bearbeitung). Bei jedem Commit zählen die Nachricht
+  sowie PR-Titel, -Text (auch nach deren Bearbeitung) und den Namen des Quell-Branches. Bei jedem Commit zählen die Nachricht
   und die Pfade und Inhalte der darin hinzugefügten oder geänderten Dateien. So fällt auch ein
   Name auf, den ein späterer Commit wieder entfernt; er muss dann aus der Historie verschwinden.
   Bei Merge-Commits zählen nur Dateien, die von allen Eltern abweichen. Ist die Basis unbekannt
   (z. B. nach einem Force-Push), wird die gesamte Historie geprüft. Ausgegeben wird
   `commit-SHA:Zeile` (Nachricht), `commit-SHA:Datei:Zeile`, `commit-SHA:Datei: Name im Pfad`,
-  `pr-title:Zeile` oder `pr-body:Zeile`.
+  `pr-title:Zeile`, `pr-body:Zeile` oder `pr-branch:1`. Der Check kann die Veröffentlichung
+  eines Branch-Namens nicht verhindern, nur melden. Bekannte Grenze: GitHub selbst kann den
+  Branch-Namen in den Checkout-Zeilen des Logs anzeigen.
 
 ## Lizenz
 

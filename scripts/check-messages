@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Prüft alle Commits eines Bereichs (Nachricht sowie Pfade und Inhalt der geänderten
-# Dateien) und PR-Titel und -Text auf Namen (tools/leak_check.py --message bzw. --commit).
+# Dateien) sowie PR-Titel, -Text und Branch-Namen auf Namen (tools/leak_check.py --message bzw. --commit).
 # Läuft im aktuellen Git-Repo.
 #
 # Aufruf:  scripts/check-messages BASE HEAD (--names DATEI | --hashes DATEI --salt DATEI)
 # Geprüft wird BASE..HEAD. Ist BASE nur Nullen (neuer Branch) oder unbekannt (Force-Push),
 # wird die gesamte Historie bis HEAD geprüft.
-# Umgebung:  PR_TITLE, PR_BODY  (optional)
+# Umgebung:  PR_TITLE, PR_BODY, PR_BRANCH  (optional)
 # Exit-Code: 0 = keine Treffer, 1 = Treffer, 2 = Fehler (z. B. Bereich nicht auflösbar)
 set -euo pipefail
 
@@ -64,5 +64,6 @@ for commit in $commits; do
 done
 pruefe pr-title "$@" <<<"${PR_TITLE:-}"
 pruefe pr-body "$@" <<<"${PR_BODY:-}"
+pruefe pr-branch "$@" <<<"${PR_BRANCH:-}"
 
 exit "$status"

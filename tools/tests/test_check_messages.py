@@ -86,6 +86,19 @@ class CheckMessagesTest(unittest.TestCase):
     def test_pr_text(self):
         self.assert_treffer(self.pruefe(self.base, self.base, PR_BODY="a\r\n%s\r\n" % NAME))
 
+    def test_pr_branch(self):
+        for branch in ("feat/zorblat-quenx-model", "zorblat_quenx", "fix/ZorblatQuenx"):
+            with self.subTest(branch=branch):
+                ergebnis = self.pruefe(self.base, self.base, PR_BRANCH=branch)
+                self.assert_treffer(ergebnis)
+                self.assertEqual(ergebnis.stdout.splitlines(), ["pr-branch:1"])
+
+    def test_pr_branch_sauber_oder_nicht_gesetzt(self):
+        for env in ({}, {"PR_BRANCH": ""}, {"PR_BRANCH": "feat/model"}):
+            with self.subTest(env=env):
+                ergebnis = self.pruefe(self.base, self.base, **env)
+                self.assertEqual((ergebnis.returncode, ergebnis.stdout), (0, ""), ergebnis.stderr)
+
     def test_null_oder_unbekannte_base_prueft_ganze_historie(self):
         self.commit(NAME)
         head = self.commit("sauber")
@@ -189,7 +202,10 @@ class CheckMessagesTest(unittest.TestCase):
         with open(os.path.join(ROOT, ".github", "workflows", "leak-check.yml"),
                   encoding="utf-8") as f:
             workflow = f.read()
-        self.assertNotRegex(workflow, r"\$\{\{[^}]*\.(title|body)\b")
+        self.assertNotRegex(workflow, r"\$\{\{[^}]*(\.(title|body|head\.ref|head_ref|ref_name)\b)")
+        self.assertIn("""PR_BRANCH="$(jq -r '.pull_request.head.ref // ""' "$GITHUB_EVENT_PATH")\"""",
+                      workflow)
+        self.assertIn('PR_BRANCH="$PR_BRANCH" scripts/check-messages', workflow)
         self.assertNotIn("GITHUB_ENV", workflow)
         self.assertNotRegex(workflow, r"set -\w*x")
 
