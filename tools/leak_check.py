@@ -66,7 +66,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from leak_common import (  # noqa: E402
-    hash_name, kandidaten, lies_hashes, lies_liste, lies_salt, mit_zusammenschreibung, nach_ascii,
+    MAX_WOERTER, hash_name, kandidaten, lies_hashes, lies_liste, lies_salt, mit_zusammenschreibung, nach_ascii,
+    nicht_auffindbare_zeilen,
 )
 
 # Dateien ueber dieser Groesse werden blockweise geprueft statt komplett geladen.
@@ -479,7 +480,18 @@ def main(argv=None):
     try:
         erlaubt = mit_zusammenschreibung(w for _, w in lies_liste(args.ignore)) if args.ignore else ()
         if args.names:
-            pruefer = Pruefer(namen=mit_zusammenschreibung(n for _, n in lies_liste(args.names)), erlaubt=erlaubt)
+            namen = lies_liste(args.names)
+            pruefer = Pruefer(namen=mit_zusammenschreibung(n for _, n in namen), erlaubt=erlaubt)
+            nicht_auffindbar = nicht_auffindbare_zeilen(namen)
+            if nicht_auffindbar:
+                # Ohne Pfad: er koennte selbst einen Namen enthalten.
+                print(
+                    "Warnung: %d Eintrag/Eintraege kann leak_check nicht in dieser Schreibweise finden "
+                    "(mehr als %d Woerter oder Zeichen ausser Buchstaben, Leerzeichen, '-' und \"'\"). "
+                    "Zeilen in --names: %s"
+                    % (len(nicht_auffindbar), MAX_WOERTER, ", ".join(map(str, nicht_auffindbar))),
+                    file=sys.stderr,
+                )
         else:
             pruefer = Pruefer(hashes=lies_hashes(args.hashes), salt=lies_salt(args.salt), erlaubt=erlaubt)
     except (OSError, ValueError) as e:

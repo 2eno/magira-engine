@@ -186,6 +186,13 @@ def ist_auffindbar(normalisierter_name):
     return any(k == normalisierter_name for _, k in kandidaten(normalisierter_name))
 
 
+def nicht_auffindbare_zeilen(eintraege):
+    """Sortierte Zeilennummern aus lies_liste, in denen leak_check keine
+    Schreibweise finden kann; eine auffindbare je Zeile genuegt."""
+    auffindbar = {nr for nr, name in eintraege if ist_auffindbar(name)}
+    return sorted({nr for nr, _ in eintraege} - auffindbar)
+
+
 def mit_zusammenschreibung(namen):
     """Liefert die normalisierten Namen und zu jedem mehrteiligen zusaetzlich die
     Form ohne Leerzeichen, Bindestriche und Apostrophe ("max mustermann" ->

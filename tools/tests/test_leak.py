@@ -382,6 +382,39 @@ class TestNichtAuflistbar(Basis):
         self.assertEqual(code, 0, err)
 
 
+class TestNichtAuffindbareEintraege(Basis):
+    """--names warnt wie leak_hashes.py vor Eintraegen, die nie treffen koennen."""
+
+    def check(self):
+        return starte(leak_check, ["--root", self.root, "--names", self.namen])
+
+    def test_warnt_einmal_mit_zeilennummern_ohne_namen(self):
+        schreibe(self.namen, "Agent 47\nR2D2\n")
+        self.datei("a.gd", "Nichts\n")
+        code, out, err = self.check()
+        self.assertEqual((code, out), (0, ""))
+        self.assertEqual(err.count("Warnung"), 1)
+        self.assertIn("nicht in dieser Schreibweise", err)
+        self.assertIn("Zeilen in --names: 1, 2\n", err)
+        self.assertNotIn("agent", err.lower())
+        self.assertNotIn("r2d2", err.lower())
+
+    def test_treffer_behalten_exit_code_1(self):
+        schreibe(self.namen, "Zorbo\nAgent 47\n")
+        self.datei("a.gd", "Zorbo\n")
+        code, out, err = self.check()
+        self.assertEqual((code, out), (1, "a.gd:1\n"))
+        self.assertIn("Zeilen in --names: 2\n", err)
+
+    def test_keine_warnung_bei_auffindbaren_eintraegen(self):
+        # U+02BC am Wortende: nur eine der beiden Schreibweisen ist auffindbar.
+        schreibe(self.namen, ERFUNDENE_NAMEN + "Zorbo\u02bc\n")
+        self.datei("a.gd", "Nichts\n")
+        code, _, err = self.check()
+        self.assertEqual(code, 0)
+        self.assertNotIn("Warnung", err)
+
+
 class TestNichtsZuPruefen(Basis):
     """Faelle, in denen nichts geprueft wuerde, muessen mit Exit-Code 2 enden."""
 
