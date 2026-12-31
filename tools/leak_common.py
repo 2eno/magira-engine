@@ -174,21 +174,15 @@ def _token_folgen(text):
 
 
 def _fassungen(text):
-    """Die zu pruefenden Schreibweisen des Textes, alle mit denselben Zeilen."""
+    """Die zu pruefenden Schreibweisen des Textes, alle mit denselben Zeilen. Anzahl
+    und Reihenfolge sind fest, gleiche Fassungen koennen mehrfach vorkommen."""
     text = unicodedata.normalize("NFC", text)
     # NFC erneut: Escapes und Referenzen koennen kombinierende Zeichen ergeben.
-    fassungen = {text, unicodedata.normalize("NFC", _ESCAPE.sub(_escape_zeichen, text))}
-    # Leerzeichen statt Umbruch, sonst verschieben sich die Zeilennummern. Ohne
-    # Escape bleibt der Text gleich und die Menge waechst nicht.
-    fassungen |= {_KURZ_ESCAPE.sub(" ", t) for t in fassungen}
-    fassungen |= {unicodedata.normalize("NFC", _REFERENZ.sub(_referenz_zeichen, t)) for t in fassungen}
-    return {v for t in fassungen for v in (t, nach_ascii(t))}
-
-
-def wortzahlen(zeile):
-    """(kleinste, groesste) Anzahl Woerter der Zeile ueber alle Schreibweisen."""
-    zahlen = [len(_WORT_VERBUND.findall(v)) for v in _fassungen(zeile)]
-    return min(zahlen), max(zahlen)
+    fassungen = [text, unicodedata.normalize("NFC", _ESCAPE.sub(_escape_zeichen, text))]
+    # Leerzeichen statt Umbruch, sonst verschieben sich die Zeilennummern.
+    fassungen += [_KURZ_ESCAPE.sub(" ", t) for t in fassungen]
+    fassungen += [unicodedata.normalize("NFC", _REFERENZ.sub(_referenz_zeichen, t)) for t in fassungen]
+    return [v for t in fassungen for v in (t, nach_ascii(t))]
 
 
 def kandidaten(text, max_woerter=MAX_WOERTER):
@@ -204,18 +198,36 @@ def kandidaten(text, max_woerter=MAX_WOERTER):
     return set(iter_kandidaten(text, max_woerter))
 
 
-def iter_kandidaten(text, max_woerter=MAX_WOERTER):
+def iter_kandidaten(text, max_woerter=MAX_WOERTER, uebertrag=None, erste=1):
     """Wie kandidaten, aber einzeln erzeugt, damit nicht alle Wortfolgen
-    gleichzeitig im Speicher liegen. Paare koennen mehrfach vorkommen."""
-    for variante in _fassungen(text):
-        # Offsets gelten nur innerhalb der jeweiligen Variante.
-        anfaenge = _zeilenanfaenge(variante)
-        verbund, einfach = _token_folgen(variante)
-        for tokens, trenner in ((verbund, (" ",)), (einfach, _TRENNER)):
+    gleichzeitig im Speicher liegen. Paare koennen mehrfach vorkommen.
+
+    Fuer die blockweise Pruefung: erste ist die Zeilennummer des Textanfangs.
+    uebertrag (anfangs {}) nimmt je Schreibweise die letzten max_woerter - 1
+    Woerter auf; der naechste Aufruf setzt damit die Wortfolgen fort."""
+    uebertrag = {} if uebertrag is None else uebertrag
+    zerlegt, erledigt = {}, set()
+    for nr, variante in enumerate(_fassungen(text)):
+        if variante not in zerlegt:
+            # Offsets gelten nur innerhalb der jeweiligen Variante.
+            anfaenge = _zeilenanfaenge(variante)
             # Einmal je Wort normalisieren statt je Wortfolge (Laufzeit).
-            woerter = [normalisiere(w) for _, w in tokens]
-            for i, (offset, _) in enumerate(tokens):
-                zeile = bisect.bisect_right(anfaenge, offset)
+            zerlegt[variante] = [
+                ([erste - 1 + bisect.bisect_right(anfaenge, o) for o, _ in tokens],
+                 [normalisiere(w) for _, w in tokens])
+                for tokens in _token_folgen(variante)
+            ]
+        for art, trenner in enumerate(((" ",), _TRENNER)):
+            vorher_zeilen, vorher_woerter = uebertrag.get((nr, art), ((), ()))
+            zeilen = [*vorher_zeilen, *zerlegt[variante][art][0]]
+            woerter = [*vorher_woerter, *zerlegt[variante][art][1]]
+            rest = max(0, len(woerter) - max_woerter + 1)
+            uebertrag[nr, art] = (tuple(zeilen[rest:]), tuple(woerter[rest:]))
+            schluessel = (art, variante, vorher_zeilen, vorher_woerter)
+            if schluessel in erledigt:
+                continue
+            erledigt.add(schluessel)
+            for i, zeile in enumerate(zeilen):
                 folgen = [woerter[i]]
                 yield zeile, woerter[i]
                 for wort in woerter[i + 1:i + max_woerter]:

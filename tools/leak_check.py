@@ -74,7 +74,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from leak_common import (  # noqa: E402
     HASH_VERSION, MAX_WOERTER, hash_name, iter_kandidaten, lies_hashes, lies_liste, lies_salt, mit_genitiv,
-    mit_zusammenschreibung, nach_ascii, nicht_auffindbare_zeilen, wortzahlen,
+    mit_zusammenschreibung, nach_ascii, nicht_auffindbare_zeilen,
 )
 
 # Arbeitsbaum-Dateien ueber dieser Groesse werden zeilenweise gelesen statt komplett geladen.
@@ -405,9 +405,11 @@ class Pruefer:
             self._cache[wortfolge] = ergebnis
         return ergebnis
 
-    def pruefe_text(self, text):
-        """Liefert sortierte Liste (zeile, wortfolge) der Treffer."""
-        return sorted({(z, w) for z, w in iter_kandidaten(text) if self.ist_treffer(w)})
+    def pruefe_text(self, text, uebertrag=None, erste=1):
+        """Liefert sortierte Liste (zeile, wortfolge) der Treffer. uebertrag und
+        erste wie bei iter_kandidaten."""
+        folgen = iter_kandidaten(text, uebertrag=uebertrag, erste=erste)
+        return sorted({(z, w) for z, w in folgen if self.ist_treffer(w)})
 
     def pruefe_pfad(self, relpfad):
         """Liefert (sortierte Woerter, Indizes der zu maskierenden Pfadteile).
@@ -447,42 +449,27 @@ def _lf_zeilen(text):
         anfang = ende
 
 
-def _ueberlappung(block):
-    """Ende eines Blocks, das mit dem naechsten erneut geprueft wird: so viele
-    Zeilen, dass sie in jeder Schreibweise MAX_WOERTER - 1 Woerter enthalten.
-    Zeilen ohne Woerter werden geleert, sie zaehlen nur fuer die Zeilennummern."""
-    behalten, woerter = [], 0
-    for zeile in reversed(block):
-        wenigste, meiste = (0, 0) if zeile == "\n" else wortzahlen(zeile)
-        behalten.append(zeile if meiste else "\n")
-        woerter += wenigste
-        if woerter >= MAX_WOERTER - 1:
-            break
-    return behalten[::-1]
-
-
 def pruefe_gross(pruefer, text_oder_zeilen):
-    """Wie Pruefer.pruefe_text, aber blockweise (~1 MB) mit Ueberlappung, damit
-    der Speicherbedarf bei grossen Dateien begrenzt bleibt. Zeilennummern
-    bleiben absolut."""
+    """Wie Pruefer.pruefe_text, aber blockweise (~1 MB), damit der Speicherbedarf
+    bei grossen Dateien begrenzt bleibt. Wortfolgen duerfen ueber Blockgrenzen
+    gehen. Zeilennummern bleiben absolut."""
     if isinstance(text_oder_zeilen, str):
         text_oder_zeilen = _lf_zeilen(text_oder_zeilen)
     treffer = set()
-    block, neu, erste = [], 0, 1  # neu = ungepruefte Zeichen, erste = Zeilennummer von block[0]
+    uebertrag = {}
+    block, groesse, erste = [], 0, 1  # erste = Zeilennummer von block[0]
 
     def fertig():
-        for z, w in pruefer.pruefe_text("".join(block)):
-            treffer.add((z + erste - 1, w))
+        treffer.update(pruefer.pruefe_text("".join(block), uebertrag, erste))
 
     for zeile in text_oder_zeilen:
         block.append(zeile)
-        neu += len(zeile)
-        if neu >= BLOCK_BYTES:
+        groesse += len(zeile)
+        if groesse >= BLOCK_BYTES:
             fertig()
-            behalten = _ueberlappung(block)
-            erste += len(block) - len(behalten)
-            block, neu = behalten, 0
-    if neu:
+            erste += len(block)
+            block, groesse = [], 0
+    if block:
         fertig()
     return sorted(treffer)
 

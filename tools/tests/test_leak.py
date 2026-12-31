@@ -1698,9 +1698,9 @@ class TestSpeicher(Basis):
         laengen = []
         original = leak_check.Pruefer.pruefe_text
 
-        def pruefe_text(pruefer, text):
+        def pruefe_text(pruefer, text, *args):
             laengen.append(len(text))
-            return original(pruefer, text)
+            return original(pruefer, text, *args)
 
         with mock.patch.object(leak_check.Pruefer, "pruefe_text", pruefe_text):
             code, out, _ = starte(leak_check, ["--root", self.root, "--names", self.namen])
@@ -1736,6 +1736,30 @@ class TestSpeicher(Basis):
         blockweise, ganz = self.pruefe_an_blockgrenze("Brunhilde\n" + "\n12\n&#32;\n\n", "\n\nQuarzfeld\n")
         self.assertEqual(blockweise, [(5, "brunhilde quarzfeld")])
         self.assertEqual(blockweise, ganz)
+
+    def test_lange_folge_von_referenzzeilen_bleibt_begrenzt(self):
+        # "&nbsp;" ist nur in der Originalschreibweise ein Wort.
+        pruefer = leak_check.Pruefer(namen=["brunhilde quarzfeld"])
+        text = "Brunhilde\n" + "&nbsp;\n" * 1000 + "Quarzfeld\n"
+        laengen = []
+        original = pruefer.pruefe_text
+
+        def pruefe_text(block, *args):
+            laengen.append(len(block))
+            return original(block, *args)
+
+        with mock.patch.object(leak_check, "BLOCK_BYTES", 100), \
+                mock.patch.object(pruefer, "pruefe_text", pruefe_text):
+            treffer = leak_check.pruefe_gross(pruefer, text)
+        self.assertEqual(treffer, [(1, "brunhilde quarzfeld")])
+        self.assertLess(max(laengen), 110)
+
+    def test_blockweise_ohne_zusaetzliche_treffer(self):
+        # In der Originalschreibweise steht "nbsp" zwischen den Namensteilen.
+        pruefer = leak_check.Pruefer(namen=["brunhilde quarzfeld"])
+        text = "Brunhilde &#x41;\n" + "&nbsp;\n" * 5 + "eins zwei drei\nQuarzfeld\n"
+        with mock.patch.object(leak_check, "BLOCK_BYTES", 10):
+            self.assertEqual(leak_check.pruefe_gross(pruefer, text), pruefer.pruefe_text(text))
 
 
 if __name__ == "__main__":
