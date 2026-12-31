@@ -14,8 +14,9 @@ concurrency:
 
 env:
   GODOT_VERSION: 4.7.2
-  # Godot 4.7 .NET setzt net8.0 voraus (GodotMinimumRequiredTfm).
-  DOTNET_VERSION: 8.0.x
+  # net8.0 ist in Godot 4.7 nur das Minimum (GodotMinimumRequiredTfm);
+  # game und Tests nutzen .NET 10 LTS.
+  DOTNET_VERSION: 10.0.x
 
 jobs:
   tests:

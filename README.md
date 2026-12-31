@@ -6,7 +6,7 @@ Eine [Godot 4](https://godotengine.org/).NET-Spiel-Engine mit C#-Codebasis und G
 
 - **Godot 4.7.2** mit Mono (Download: [Godot Releases](https://github.com/godotengine/godot/releases/tag/4.7.2-stable))
 - **Python 3** (für die Leak-Checks in `tools/`)
-- **dotnet** (für den C#-Build und `dotnet test`)
+- **.NET 10 SDK** (für den C#-Build und `dotnet test`)
 - **Git**
 
 ## Projektstruktur
@@ -14,13 +14,13 @@ Eine [Godot 4](https://godotengine.org/).NET-Spiel-Engine mit C#-Codebasis und G
 ```
 .
 ├── game/                  # Godot-Projekt
-│   ├── game.csproj        # C#-Projekt (net8.0)
+│   ├── game.csproj        # C#-Projekt (net10.0)
 │   ├── project.godot      # Godot-Projektkonfiguration
 │   ├── Logic/             # C#-Logik ohne Godot-Abhängigkeit
 │   ├── addons/gut/        # GUT-Testframework (importiert)
 │   └── tests/             # GUT-Tests (.gd)
 ├── tests/
-│   └── Game.Tests/        # xUnit-Tests für game/Logic (net8.0)
+│   └── Game.Tests/        # xUnit-Tests für game/Logic (net10.0)
 ├── scripts/
 │   ├── check-messages     # Prüft Commits (Nachrichten, Dateien), PR-Texte und Branch-Namen (CI)
 │   └── test.sh            # Startet alle Tests (dotnet, GUT, Python)
