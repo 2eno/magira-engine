@@ -135,7 +135,8 @@ class TestLeakHashes(Basis):
         self.assertEqual(code, 0)
         with open(self.hashes, encoding="utf-8") as f:
             zeilen = [z.strip() for z in f if not z.startswith("#")]
-        self.assertEqual(len(zeilen), 10)  # 5 Eintraege + 3 Zusammenschreibungen + 2 Umschriften ("ü")
+        # 5 Eintraege + 3 Zusammenschreibungen + 2 Umschriften ("ü"), jeweils auch mit Genitiv-s
+        self.assertEqual(len(zeilen), 20)
         self.assertEqual(zeilen, sorted(zeilen))
         self.assertIn(hash_name(b"test-salt-1234", "brunhilde quarzfeld"), zeilen)
         self.assertNotIn("brunhilde", (out + err).lower())
@@ -768,6 +769,57 @@ class TestZusammenschreibung(Basis):
         erlaubt = os.path.join(self.eingabe, "erlaubt.txt")
         schreibe(erlaubt, "Max Mustermann\n")
         self.pruefe_beide([], "--ignore", erlaubt)
+
+
+class TestGenitiv(Basis):
+    """Listeneintraege gelten auch mit deutschem Genitiv-s."""
+
+    LISTE = "Max Mustermann\nZorbo\nJörg Müller\n"
+    # Einzelname, voller Name, Umschrift, Zusammenschreibungen
+    SCHREIBWEISEN = ("Zorbos Schwert", "Max Mustermanns Schwert", "Joerg Muellers Haus",
+                     "maxmustermanns", "var x = JoergMuellersHaus", "Jörg Müllers")
+    PFADE = ("zorbos.png", "max_mustermanns_schwert.png")
+
+    def setUp(self):
+        super().setUp()
+        schreibe(self.namen, self.LISTE)
+        self.erlaubt = os.path.join(self.eingabe, "erlaubt.txt")
+
+    def pruefe_beide(self, erwartet, *extra):
+        code, _, err = starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.assertEqual(code, 0)
+        self.assertNotIn("Warnung", err)
+        for liste in (["--names", self.namen], ["--hashes", self.hashes, "--salt", self.salt]):
+            with self.subTest(liste[0]):
+                code, out, _ = starte(leak_check, ["--root", self.root] + liste + list(extra))
+                self.assertEqual((code, sorted(out.splitlines())), (1 if erwartet else 0, sorted(erwartet)))
+
+    def schreibe_genitive(self):
+        for i, schreibweise in enumerate(self.SCHREIBWEISEN):
+            self.datei("v%d.gd" % i, schreibweise + "\n")
+        for pfad in self.PFADE:
+            self.datei(pfad, b"\0", binaer=True)
+
+    def test_genitiv_wird_gefunden(self):
+        self.schreibe_genitive()
+        # Zwei Pfade mit Treffer: beide werden maskiert ausgegeben.
+        self.pruefe_beide(["v%d.gd:1" % i for i in range(len(self.SCHREIBWEISEN))]
+                          + ["***: Name im Pfad"] * len(self.PFADE))
+
+    def test_ignore_unterdrueckt_genitiv(self):
+        self.schreibe_genitive()
+        schreibe(self.erlaubt, self.LISTE)
+        self.pruefe_beide([], "--ignore", self.erlaubt)
+
+    def test_unter_mindestlaenge_ohne_genitiv(self):
+        self.assertEqual((leak_common.MIN_GENITIV, leak_common.HASH_VERSION), (4, 3))
+        schreibe(self.namen, "Han\nOtto\n")
+        self.datei("a.gd", "Hans\nOttos\n")
+        self.pruefe_beide(["a.gd:2"])
+
+    def test_kein_genitiv_nach_s_laut(self):
+        self.assertEqual(leak_common.mit_genitiv(["klaus", "weiß", "felix", "franz"]),
+                         {"klaus", "weiß", "felix", "franz"})
 
 
 class TestKodierungen(Basis):

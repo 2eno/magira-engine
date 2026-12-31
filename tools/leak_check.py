@@ -37,6 +37,9 @@ aufgeloesten \\uXXXX-Escapes (z. B. aus json.dump) und XML-/HTML-Zeichenreferenz
 Mehrteilige Eintraege gelten auch zusammengeschrieben ("Max Mustermann" trifft
 "maxmustermann"), wenn diese Form mindestens 6 Buchstaben hat. Hash-Dateien
 enthalten diese Formen nur, wenn leak_hashes.py sie mit erzeugt hat.
+Eintraege und ihre Zusammenschreibungen gelten auch mit Genitiv-s ("Max Mustermann"
+trifft "Max Mustermanns"), wenn sie mindestens 4 Buchstaben haben und nicht auf
+s, ß, x oder z enden. Auch hier braucht es eine neu erzeugte Hash-Datei.
 Passt die Formatversion in der Kopfzeile der Hash-Datei nicht (aelter, neuer oder
 fehlt), erscheint eine Warnung auf stderr, ausser bei --message und --commit. Der
 Exit-Code bleibt gleich.
@@ -69,8 +72,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from leak_common import (  # noqa: E402
-    HASH_VERSION, MAX_WOERTER, hash_name, kandidaten, lies_hashes, lies_liste, lies_salt, mit_zusammenschreibung,
-    nach_ascii, nicht_auffindbare_zeilen,
+    HASH_VERSION, MAX_WOERTER, hash_name, kandidaten, lies_hashes, lies_liste, lies_salt, mit_genitiv,
+    mit_zusammenschreibung, nach_ascii, nicht_auffindbare_zeilen,
 )
 
 # Dateien ueber dieser Groesse werden blockweise geprueft statt komplett geladen.
@@ -494,10 +497,11 @@ def main(argv=None):
         print("Fehler: --root ist kein Verzeichnis.", file=sys.stderr)
         return 2
     try:
-        erlaubt = mit_zusammenschreibung(w for _, w in lies_liste(args.ignore)) if args.ignore else ()
+        erlaubt = (mit_genitiv(mit_zusammenschreibung(w for _, w in lies_liste(args.ignore)))
+                   if args.ignore else ())
         if args.names:
             namen = lies_liste(args.names)
-            pruefer = Pruefer(namen=mit_zusammenschreibung(n for _, n in namen), erlaubt=erlaubt)
+            pruefer = Pruefer(namen=mit_genitiv(mit_zusammenschreibung(n for _, n in namen)), erlaubt=erlaubt)
             nicht_auffindbar = nicht_auffindbare_zeilen(namen)
             if nicht_auffindbar:
                 # Ohne Pfad: er koennte selbst einen Namen enthalten.
