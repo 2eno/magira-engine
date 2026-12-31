@@ -909,6 +909,37 @@ class TestZeichenreferenzen(EscapeBasis):
         self.assertEqual(self.pruefe_beide(), (1, ["a.xml:2"]))
 
 
+class TestKurzeEscapes(EscapeBasis):
+    NAMEN = "Max Mustermann\n"
+
+    def liste(self, namen):
+        schreibe(self.namen, namen)
+        code, _, _ = starte(leak_hashes, ["--names", self.namen, "--salt", self.salt, "--out", self.hashes])
+        self.assertEqual(code, 0)
+
+    def pruefe_zeile_2(self, schreibweise):
+        self.datei("a.gd", 'x\n"%s"\n' % schreibweise)
+        self.assertEqual(self.pruefe_beide(), (1, ["a.gd:2"]))
+
+    def test_voller_name_ueber_den_escape(self):
+        for schreibweise in (r"Max\nMustermann", r"Max\r\nMustermann", r"Max\tMustermann"):
+            with self.subTest(schreibweise):
+                self.pruefe_zeile_2(schreibweise)
+
+    def test_kleingeschriebener_name_direkt_nach_escape(self):
+        self.liste("Mustermann\n")
+        self.pruefe_zeile_2(r"\nmustermann")
+
+    def test_originaltext_wird_weiter_geprueft(self):
+        self.liste("Nadja Tesla\n")
+        self.datei("a.txt", "x\nC:\\nadja\\tesla\n")
+        self.assertEqual(self.pruefe_beide(), (1, ["a.txt:2"]))
+
+    def test_zusammen_mit_unicode_escapes_ohne_zeilenverschiebung(self):
+        self.datei("a.json", '"a\\nb\\n"\n"M\\u0061x\\nMusterm\\u0061nn"\n')
+        self.assertEqual(self.pruefe_beide(), (1, ["a.json:2"]))
+
+
 class TestPfade(Basis):
     """Datei- und Verzeichnisnamen werden geprueft und in der Ausgabe maskiert."""
 
