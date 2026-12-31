@@ -73,14 +73,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from leak_common import (  # noqa: E402
-    HASH_VERSION, MAX_WOERTER, hash_name, kandidaten, lies_hashes, lies_liste, lies_salt, mit_genitiv,
-    mit_zusammenschreibung, nach_ascii, nicht_auffindbare_zeilen,
+    HASH_VERSION, MAX_WOERTER, hash_name, iter_kandidaten, lies_hashes, lies_liste, lies_salt, mit_genitiv,
+    mit_zusammenschreibung, nach_ascii, nicht_auffindbare_zeilen, wortzahlen,
 )
 
-# Dateien ueber dieser Groesse werden blockweise geprueft statt komplett geladen.
+# Arbeitsbaum-Dateien ueber dieser Groesse werden zeilenweise gelesen statt komplett geladen.
 MAX_GANZ_BYTES = 5 * 1024 * 1024
+# Texte ueber dieser Laenge werden blockweise geprueft.
 BLOCK_BYTES = 1024 * 1024
-UEBERLAPP_ZEILEN = 3  # Wortfolgen (max. 4 Woerter) duerfen ueber Zeilenumbrueche gehen
+# Hoechstzahl gemerkter Wortfolgen in Pruefer; danach wird der Cache geleert.
+MAX_CACHE = 100_000
 SCHERE = " ------------------------ >8 ------------------------"  # nach dem Kommentarzeichen
 # Jede Datei gilt als Text, unabhaengig von der Endung; Binaerdateien erkennt
 # lies_datei an NUL-Bytes. Ausgenommen sind nur der Inhalt von .uid (enthaelt
@@ -398,12 +400,14 @@ class Pruefer:
                 ergebnis = hash_name(self.salt, wortfolge) in self.hashes
             else:
                 ergebnis = False
+            if len(self._cache) >= MAX_CACHE:
+                self._cache.clear()
             self._cache[wortfolge] = ergebnis
         return ergebnis
 
     def pruefe_text(self, text):
         """Liefert sortierte Liste (zeile, wortfolge) der Treffer."""
-        return sorted((z, w) for z, w in kandidaten(text) if self.ist_treffer(w))
+        return sorted({(z, w) for z, w in iter_kandidaten(text) if self.ist_treffer(w)})
 
     def pruefe_pfad(self, relpfad):
         """Liefert (sortierte Woerter, Indizes der zu maskierenden Pfadteile).
@@ -433,14 +437,38 @@ def druckbar(pfad):
     return pfad.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
+def _lf_zeilen(text):
+    """Zeilen inklusive LF. str.splitlines trennt auch an FF, U+2028 usw., die
+    kandidaten nicht als Zeilenende zaehlt."""
+    anfang = 0
+    while anfang < len(text):
+        ende = text.find("\n", anfang) + 1 or len(text)
+        yield text[anfang:ende]
+        anfang = ende
+
+
+def _ueberlappung(block):
+    """Ende eines Blocks, das mit dem naechsten erneut geprueft wird: so viele
+    Zeilen, dass sie in jeder Schreibweise MAX_WOERTER - 1 Woerter enthalten.
+    Zeilen ohne Woerter werden geleert, sie zaehlen nur fuer die Zeilennummern."""
+    behalten, woerter = [], 0
+    for zeile in reversed(block):
+        wenigste, meiste = (0, 0) if zeile == "\n" else wortzahlen(zeile)
+        behalten.append(zeile if meiste else "\n")
+        woerter += wenigste
+        if woerter >= MAX_WOERTER - 1:
+            break
+    return behalten[::-1]
+
+
 def pruefe_gross(pruefer, text_oder_zeilen):
     """Wie Pruefer.pruefe_text, aber blockweise (~1 MB) mit Ueberlappung, damit
-    der Speicherbedarf bei sehr grossen Dateien begrenzt bleibt. Zeilennummern
+    der Speicherbedarf bei grossen Dateien begrenzt bleibt. Zeilennummern
     bleiben absolut."""
     if isinstance(text_oder_zeilen, str):
-        text_oder_zeilen = text_oder_zeilen.splitlines(keepends=True)
+        text_oder_zeilen = _lf_zeilen(text_oder_zeilen)
     treffer = set()
-    block, groesse, erste = [], 0, 1  # erste = Zeilennummer von block[0]
+    block, neu, erste = [], 0, 1  # neu = ungepruefte Zeichen, erste = Zeilennummer von block[0]
 
     def fertig():
         for z, w in pruefer.pruefe_text("".join(block)):
@@ -448,13 +476,13 @@ def pruefe_gross(pruefer, text_oder_zeilen):
 
     for zeile in text_oder_zeilen:
         block.append(zeile)
-        groesse += len(zeile)
-        if groesse >= BLOCK_BYTES and len(block) > UEBERLAPP_ZEILEN:
+        neu += len(zeile)
+        if neu >= BLOCK_BYTES:
             fertig()
-            behalten = block[-UEBERLAPP_ZEILEN:]
+            behalten = _ueberlappung(block)
             erste += len(block) - len(behalten)
-            block, groesse = behalten, sum(len(x) for x in behalten)
-    if block:
+            block, neu = behalten, 0
+    if neu:
         fertig()
     return sorted(treffer)
 
@@ -590,7 +618,7 @@ def main(argv=None):
                 text = lies_datei(root, rel, args.staged)
             else:
                 text = None
-            if isinstance(text, str) and len(text) <= MAX_GANZ_BYTES:
+            if isinstance(text, str) and len(text) <= BLOCK_BYTES:
                 treffer = pruefer.pruefe_text(text)
             elif text is not None:
                 treffer = pruefe_gross(pruefer, text)

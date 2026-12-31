@@ -173,6 +173,24 @@ def _token_folgen(text):
     return verbund, einfach
 
 
+def _fassungen(text):
+    """Die zu pruefenden Schreibweisen des Textes, alle mit denselben Zeilen."""
+    text = unicodedata.normalize("NFC", text)
+    # NFC erneut: Escapes und Referenzen koennen kombinierende Zeichen ergeben.
+    fassungen = {text, unicodedata.normalize("NFC", _ESCAPE.sub(_escape_zeichen, text))}
+    # Leerzeichen statt Umbruch, sonst verschieben sich die Zeilennummern. Ohne
+    # Escape bleibt der Text gleich und die Menge waechst nicht.
+    fassungen |= {_KURZ_ESCAPE.sub(" ", t) for t in fassungen}
+    fassungen |= {unicodedata.normalize("NFC", _REFERENZ.sub(_referenz_zeichen, t)) for t in fassungen}
+    return {v for t in fassungen for v in (t, nach_ascii(t))}
+
+
+def wortzahlen(zeile):
+    """(kleinste, groesste) Anzahl Woerter der Zeile ueber alle Schreibweisen."""
+    zahlen = [len(_WORT_VERBUND.findall(v)) for v in _fassungen(zeile)]
+    return min(zahlen), max(zahlen)
+
+
 def kandidaten(text, max_woerter=MAX_WOERTER):
     """Liefert die Menge (zeile, normalisierte_wortfolge) aller Wortfolgen aus
     1 bis max_woerter Woertern. Wortfolgen duerfen ueber Zeilenumbrueche gehen;
@@ -183,15 +201,13 @@ def kandidaten(text, max_woerter=MAX_WOERTER):
     Originalschreibweise auch als ASCII geprueft. Ebenso wird der Text mit
     aufgeloesten \\uXXXX-Escapes, mit \\n, \\r und \\t als Leerzeichen und/oder mit
     aufgeloesten XML-/HTML-Zeichenreferenzen zusaetzlich zum Original geprueft."""
-    text = unicodedata.normalize("NFC", text)
-    # NFC erneut: Escapes und Referenzen koennen kombinierende Zeichen ergeben.
-    fassungen = {text, unicodedata.normalize("NFC", _ESCAPE.sub(_escape_zeichen, text))}
-    # Leerzeichen statt Umbruch, sonst verschieben sich die Zeilennummern. Ohne
-    # Escape bleibt der Text gleich und die Menge waechst nicht.
-    fassungen |= {_KURZ_ESCAPE.sub(" ", t) for t in fassungen}
-    fassungen |= {unicodedata.normalize("NFC", _REFERENZ.sub(_referenz_zeichen, t)) for t in fassungen}
-    ergebnis = set()
-    for variante in {v for t in fassungen for v in (t, nach_ascii(t))}:
+    return set(iter_kandidaten(text, max_woerter))
+
+
+def iter_kandidaten(text, max_woerter=MAX_WOERTER):
+    """Wie kandidaten, aber einzeln erzeugt, damit nicht alle Wortfolgen
+    gleichzeitig im Speicher liegen. Paare koennen mehrfach vorkommen."""
+    for variante in _fassungen(text):
         # Offsets gelten nur innerhalb der jeweiligen Variante.
         anfaenge = _zeilenanfaenge(variante)
         verbund, einfach = _token_folgen(variante)
@@ -201,16 +217,16 @@ def kandidaten(text, max_woerter=MAX_WOERTER):
             for i, (offset, _) in enumerate(tokens):
                 zeile = bisect.bisect_right(anfaenge, offset)
                 folgen = [woerter[i]]
-                ergebnis.add((zeile, woerter[i]))
+                yield zeile, woerter[i]
                 for wort in woerter[i + 1:i + max_woerter]:
                     folgen = [f + t + wort for f in folgen for t in trenner]
-                    ergebnis.update([(zeile, f) for f in folgen])
-    return ergebnis
+                    for folge in folgen:
+                        yield zeile, folge
 
 
 def ist_auffindbar(normalisierter_name):
     """Prueft, ob leak_check diesen Namen ueberhaupt finden kann."""
-    return any(k == normalisierter_name for _, k in kandidaten(normalisierter_name))
+    return any(k == normalisierter_name for _, k in iter_kandidaten(normalisierter_name))
 
 
 def nicht_auffindbare_zeilen(eintraege):
