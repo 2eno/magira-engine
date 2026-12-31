@@ -30,3 +30,4 @@ tests/**/obj/
 
 # Python
 __pycache__/
+graphify-out/
