@@ -51,6 +51,8 @@ _UMSCHRIFTEN = (
 _ESCAPE = re.compile(
     r"\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})"
 )
+# \n, \r und \t als Zeichenfolge in JSON-, C#- und GDScript-Strings.
+_KURZ_ESCAPE = re.compile(r"\\[nrt]")
 # XML-/HTML-Zeichenreferenzen (&#228; &#xE4; &auml;), nur mit Semikolon. Die Laenge
 # ist begrenzt, weil int() bei sehr langen Ziffernfolgen abbricht.
 _REFERENZ = re.compile(r"&(?:#[0-9]{1,32}|#[xX][0-9a-fA-F]{1,32}|[a-zA-Z][a-zA-Z0-9]{0,31});")
@@ -179,11 +181,14 @@ def kandidaten(text, max_woerter=MAX_WOERTER):
     Reine Buchstabenfolgen werden mit Leerzeichen, '-' und "'" verbunden.
     Typografische Apostrophe und Bindestriche werden zusaetzlich zur
     Originalschreibweise auch als ASCII geprueft. Ebenso wird der Text mit
-    aufgeloesten \\uXXXX-Escapes und/oder XML-/HTML-Zeichenreferenzen zusaetzlich
-    zum Original geprueft."""
+    aufgeloesten \\uXXXX-Escapes, mit \\n, \\r und \\t als Leerzeichen und/oder mit
+    aufgeloesten XML-/HTML-Zeichenreferenzen zusaetzlich zum Original geprueft."""
     text = unicodedata.normalize("NFC", text)
     # NFC erneut: Escapes und Referenzen koennen kombinierende Zeichen ergeben.
     fassungen = {text, unicodedata.normalize("NFC", _ESCAPE.sub(_escape_zeichen, text))}
+    # Leerzeichen statt Umbruch, sonst verschieben sich die Zeilennummern. Ohne
+    # Escape bleibt der Text gleich und die Menge waechst nicht.
+    fassungen |= {_KURZ_ESCAPE.sub(" ", t) for t in fassungen}
     fassungen |= {unicodedata.normalize("NFC", _REFERENZ.sub(_referenz_zeichen, t)) for t in fassungen}
     ergebnis = set()
     for variante in {v for t in fassungen for v in (t, nach_ascii(t))}:

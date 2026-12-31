@@ -118,7 +118,9 @@ oder Hash-Liste, fehlerhafter Hash-Zeile, `--root` ohne Verzeichnis oder nicht l
 - **Kodierungen:** UTF-8, UTF-16/32 mit BOM und Windows-1252 (Bytes, die kein gültiges UTF-8 sind).
   UTF-16/32 ohne BOM gilt wegen der NUL-Bytes als binär.
 - **Escapes:** `\uXXXX` (auch Surrogatpaare), z. B. aus `json.dump` oder C#-/GDScript-Strings,
-  wird zusätzlich aufgelöst geprüft; andere Escape-Formen (`\UXXXXXXXX`, `\xXX`) nicht.
+  wird zusätzlich aufgelöst geprüft. Ebenso gelten `\n`, `\r` und `\t` zusätzlich als Leerraum,
+  damit z. B. `Max\nMustermann` gefunden wird; der Originaltext wird weiter geprüft (Windows-Pfade
+  wie `C:\new`). Andere Escape-Formen (`\UXXXXXXXX`, `\xXX`) werden nicht aufgelöst.
 - **Zeichenreferenzen:** XML-/HTML-Referenzen, dezimal (`&#228;`), hexadezimal (`&#xE4;`) und
   benannt (`&auml;`, `&apos;`), werden in allen Dateien zusätzlich aufgelöst geprüft; ohne
   Semikolon (`&#228`), doppelt kodiert (`&amp;#228;`) oder in der DTD selbst definiert nicht.

@@ -32,8 +32,9 @@ CamelCase-Grenzen geteilt ("npc_MaxMuster" -> "npc", "max", "muster").
 Benachbarte Buchstabenfolgen werden mit Leerzeichen, '-' und "'" verbunden
 ("jean_luc" trifft "Jean-Luc"); typografische Apostrophe und Unicode-Bindestriche
 gelten auch als "'" bzw. "-". Zusaetzlich zum Originaltext werden Fassungen mit
-aufgeloesten \\uXXXX-Escapes (z. B. aus json.dump) und XML-/HTML-Zeichenreferenzen
-(z. B. "&#228;", "&apos;") geprueft.
+aufgeloesten \\uXXXX-Escapes (z. B. aus json.dump), mit \\n, \\r und \\t als
+Leerzeichen und mit aufgeloesten XML-/HTML-Zeichenreferenzen (z. B. "&#228;",
+"&apos;") geprueft.
 Mehrteilige Eintraege gelten auch zusammengeschrieben ("Max Mustermann" trifft
 "maxmustermann"), wenn diese Form mindestens 6 Buchstaben hat. Hash-Dateien
 enthalten diese Formen nur, wenn leak_hashes.py sie mit erzeugt hat.
