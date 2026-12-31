@@ -12,6 +12,8 @@ Umlauten oder ß bekommen weitere Hashes fuer ae/oe/ue/ss und nur ss.
 Leere Zeilen und Zeilen mit '#' werden uebersprungen.
 Mehrteilige Namen bekommen einen zweiten Hash fuer die Zusammenschreibung
 ("Max Mustermann" -> "maxmustermann"), wenn diese mindestens 6 Buchstaben hat.
+Jede dieser Schreibweisen mit mindestens 4 Buchstaben, die nicht auf s, ß, x oder
+z endet, bekommt ausserdem einen Hash fuer den Genitiv ("max mustermanns").
 
 Das Skript gibt niemals Namen aus, nur Anzahlen und Zeilennummern.
 """
@@ -23,14 +25,15 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from leak_common import (  # noqa: E402
-    HASH_VERSION, MAX_WOERTER, hash_name, lies_liste, lies_salt, mit_zusammenschreibung, nicht_auffindbare_zeilen,
+    HASH_VERSION, MAX_WOERTER, hash_name, lies_liste, lies_salt, mit_genitiv, mit_zusammenschreibung,
+    nicht_auffindbare_zeilen,
 )
 
 KOPFZEILE = "# leak_hashes v%d: sha256(salt + name), name normalisiert (NFC, lower, Leerraum)\n" % HASH_VERSION
 
 
 def erzeuge_hashes(namen, salt):
-    return sorted({hash_name(salt, name) for name in mit_zusammenschreibung(n for _, n in namen)})
+    return sorted({hash_name(salt, name) for name in mit_genitiv(mit_zusammenschreibung(n for _, n in namen))})
 
 
 def main(argv=None):
@@ -68,7 +71,7 @@ def main(argv=None):
         for h in hashes:
             f.write(h + "\n")
 
-    print("%d Hashes (einschliesslich Zusammenschreibungen) nach %s geschrieben." % (len(hashes), args.out), file=sys.stderr)
+    print("%d Hashes (einschliesslich Zusammenschreibungen und Genitivformen) nach %s geschrieben." % (len(hashes), args.out), file=sys.stderr)
     return 0
 
 

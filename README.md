@@ -131,7 +131,14 @@ oder Hash-Liste, fehlerhafter Hash-Zeile, `--root` ohne Verzeichnis oder nicht l
 - **Hashes neu erzeugen:** Ältere Hash-Dateien funktionieren weiter, enthalten die
   Zusammenschreibungen aber nicht. Die Datei mit `leak_hashes.py` neu erzeugen und das
   Repo-Secret `LEAK_HASHES` mit dem neuen Inhalt aktualisieren.
-- **Formatversion:** Die Kopfzeile der Hash-Datei nennt die Version (`leak_hashes v2`).
+- **Genitiv-s:** Einträge gelten auch mit deutschem Genitiv-s: `Max Mustermann` trifft
+  `Max Mustermanns`, `maxmustermanns` und `max_mustermanns.png`, `Jörg Müller` auch
+  `Joerg Muellers`. Voraussetzung: Der Eintrag hat mindestens 4 Buchstaben (`MIN_GENITIV`;
+  sonst würde z. B. aus `Han` der Name `Hans`) und endet nicht auf s, ß, x oder z.
+  `--ignore` erlaubt mit einem Eintrag auch dessen Genitiv. Hash-Dateien bis `v2` enthalten
+  die Genitivformen nicht: Die Datei mit `leak_hashes.py` neu erzeugen und das Repo-Secret
+  `LEAK_HASHES` mit dem neuen Inhalt aktualisieren.
+- **Formatversion:** Die Kopfzeile der Hash-Datei nennt die Version (`leak_hashes v3`).
   Ist sie älter oder neuer als die der Tools oder fehlt die Kopfzeile, warnt `leak_check`
   auf stderr (im Full-Tree-Lauf und mit `--staged`, nicht mit `--message` und `--commit`).
   Der Exit-Code bleibt gleich. Bei älterer Version die Datei neu erzeugen und das Secret

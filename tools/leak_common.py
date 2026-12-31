@@ -14,9 +14,12 @@ MAX_WOERTER = 4
 # Mindestlaenge (Buchstaben) fuer die Zusammenschreibung mehrteiliger Eintraege;
 # kuerzere Formen fielen zu oft mit gewoehnlichen Woertern zusammen.
 MIN_ZUSAMMEN = 6
+# Mindestlaenge (Buchstaben) fuer die Genitivform mit -s; bei kuerzeren Eintraegen
+# entstuende zu oft ein anderes Wort oder ein anderer Name ("Han" -> "Hans").
+MIN_GENITIV = 4
 # Formatversion der Hash-Datei. Erhoehen, sobald leak_hashes.py neue Arten von
 # Hashes erzeugt, damit leak_check vor aelteren Dateien warnt.
-HASH_VERSION = 2
+HASH_VERSION = 3
 _KOPF_VERSION = re.compile(r"#\s*leak_hashes v([0-9]{1,9})\b")
 _HASH = re.compile(r"[0-9a-f]{64}")
 
@@ -222,4 +225,18 @@ def mit_zusammenschreibung(namen):
         zusammen = re.sub(r"[ '\-]", "", name.translate(_NACH_ASCII))
         if zusammen != name and len(zusammen) >= MIN_ZUSAMMEN and ist_auffindbar(zusammen):
             ergebnis.add(zusammen)
+    return ergebnis
+
+
+def mit_genitiv(namen):
+    """Liefert die normalisierten Namen und dazu die deutsche Genitivform mit -s
+    ("max mustermann" -> "max mustermanns"), sofern der Name mindestens
+    MIN_GENITIV Buchstaben hat, nicht auf s, ß, x oder z endet und leak_check
+    die Form finden kann. Nach mit_zusammenschreibung anwenden, damit auch
+    "maxmustermanns" entsteht."""
+    ergebnis = set(namen)
+    for name in list(ergebnis):
+        if (sum(z.isalpha() for z in name) >= MIN_GENITIV and name[-1].isalpha()
+                and name[-1] not in "sßxz" and ist_auffindbar(name + "s")):
+            ergebnis.add(name + "s")
     return ergebnis
