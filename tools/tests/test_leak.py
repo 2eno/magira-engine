@@ -1674,5 +1674,93 @@ class TestCommitMsgHook(Basis):
         self.assertEqual(sauber.returncode, 0, sauber.stderr)
 
 
+class TestSpeicher(Basis):
+    """Begrenzter Speicher: blockweise Pruefung und gedeckelter Cache."""
+
+    def test_cache_ueberschreitet_die_grenze_nie(self):
+        class Messend(dict):
+            groesste = 0
+
+            def __setitem__(self, schluessel, wert):
+                super().__setitem__(schluessel, wert)
+                self.groesste = max(self.groesste, len(self))
+
+        pruefer = leak_check.Pruefer(namen=["zorbo"])
+        pruefer._cache = Messend()
+        with mock.patch.object(leak_check, "MAX_CACHE", 10):
+            treffer = pruefer.pruefe_text("eins zwei drei vier fuenf sechs\nZorbo sieben acht\nZorbo\n")
+        self.assertEqual(treffer, [(2, "zorbo"), (3, "zorbo")])
+        self.assertEqual(pruefer._cache.groesste, 10)
+
+    def test_text_ueber_1_mb_wird_blockweise_geprueft(self):
+        zeile = "lorem ipsum dolor sit amet\n"
+        self.datei("a.txt", zeile * (3 * leak_check.BLOCK_BYTES // len(zeile)) + "Zorbo\n")
+        laengen = []
+        original = leak_check.Pruefer.pruefe_text
+
+        def pruefe_text(pruefer, text, *args):
+            laengen.append(len(text))
+            return original(pruefer, text, *args)
+
+        with mock.patch.object(leak_check.Pruefer, "pruefe_text", pruefe_text):
+            code, out, _ = starte(leak_check, ["--root", self.root, "--names", self.namen])
+        self.assertEqual((code, out), (1, "a.txt:%d\n" % (3 * leak_check.BLOCK_BYTES // len(zeile) + 1)))
+        self.assertLess(max(laengen), leak_check.BLOCK_BYTES + 1000)
+
+    @unittest.skipUnless(shutil.which("git"), "git nicht installiert")
+    def test_staged_ueber_5_mb_zaehlt_nur_lf_als_zeilenende(self):
+        zeile = "lorem ipsum dolor sit amet\n"
+        anzahl = leak_check.MAX_GANZ_BYTES // len(zeile) + 1
+        inhalt = "a\fb\u0085c\u2028d\re\n" + zeile * anzahl + "Zorbo\n"
+        self.datei("a.txt", inhalt.encode("utf-8"), binaer=True)
+        for args in (["init", "-q"], ["add", "."]):
+            subprocess.run(["git", "-C", self.root] + args, check=True, capture_output=True)
+        code, out, _ = starte(leak_check, ["--root", self.root, "--names", self.namen, "--staged"])
+        self.assertEqual((code, out), (1, "a.txt:%d\n" % (anzahl + 2)))
+
+    def pruefe_an_blockgrenze(self, vorher, nachher):
+        """vorher endet den ersten Block, nachher steht im naechsten."""
+        pruefer = leak_check.Pruefer(namen=["brunhilde quarzfeld"])
+        text = "a\n" * 3 + "x" * 100 + "\n" + vorher + nachher
+        grenze = len(text) - len(nachher)
+        with mock.patch.object(leak_check, "BLOCK_BYTES", grenze):
+            return leak_check.pruefe_gross(pruefer, text), pruefer.pruefe_text(text)
+
+    def test_name_ueber_zeilenumbruch_an_blockgrenze(self):
+        blockweise, ganz = self.pruefe_an_blockgrenze("Brunhilde\n", "Quarzfeld\n")
+        self.assertEqual(blockweise, [(5, "brunhilde quarzfeld")])
+        self.assertEqual(blockweise, ganz)
+
+    def test_leerzeilen_und_zahlen_an_blockgrenze(self):
+        # Zeilen ohne Woerter trennen einen Namen nicht, auch nicht mehr als drei.
+        blockweise, ganz = self.pruefe_an_blockgrenze("Brunhilde\n" + "\n12\n&#32;\n\n", "\n\nQuarzfeld\n")
+        self.assertEqual(blockweise, [(5, "brunhilde quarzfeld")])
+        self.assertEqual(blockweise, ganz)
+
+    def test_lange_folge_von_referenzzeilen_bleibt_begrenzt(self):
+        # "&nbsp;" ist nur in der Originalschreibweise ein Wort.
+        pruefer = leak_check.Pruefer(namen=["brunhilde quarzfeld"])
+        text = "Brunhilde\n" + "&nbsp;\n" * 1000 + "Quarzfeld\n"
+        laengen = []
+        original = pruefer.pruefe_text
+
+        def pruefe_text(block, *args):
+            laengen.append(len(block))
+            return original(block, *args)
+
+        with mock.patch.object(leak_check, "BLOCK_BYTES", 100), \
+                mock.patch.object(pruefer, "pruefe_text", pruefe_text):
+            treffer = leak_check.pruefe_gross(pruefer, text)
+        self.assertEqual(treffer, [(1, "brunhilde quarzfeld")])
+        self.assertLess(max(laengen), 110)
+
+    def test_blockweise_ohne_zusaetzliche_treffer(self):
+        # In der Originalschreibweise steht "nbsp" zwischen den Namensteilen.
+        pruefer = leak_check.Pruefer(namen=["brunhilde quarzfeld"])
+        text = "Brunhilde &#x41;\n" + "&nbsp;\n" * 5 + "eins zwei drei\nQuarzfeld\n"
+        with mock.patch.object(leak_check, "BLOCK_BYTES", 10):
+            self.assertEqual(leak_check.pruefe_gross(pruefer, text), pruefer.pruefe_text(text))
+
+
 if __name__ == "__main__":
     unittest.main()

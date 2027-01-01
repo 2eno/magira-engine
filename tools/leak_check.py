@@ -73,14 +73,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from leak_common import (  # noqa: E402
-    HASH_VERSION, MAX_WOERTER, hash_name, kandidaten, lies_hashes, lies_liste, lies_salt, mit_genitiv,
+    HASH_VERSION, MAX_WOERTER, hash_name, iter_kandidaten, lies_hashes, lies_liste, lies_salt, mit_genitiv,
     mit_zusammenschreibung, nach_ascii, nicht_auffindbare_zeilen,
 )
 
-# Dateien ueber dieser Groesse werden blockweise geprueft statt komplett geladen.
+# Arbeitsbaum-Dateien ueber dieser Groesse werden zeilenweise gelesen statt komplett geladen.
 MAX_GANZ_BYTES = 5 * 1024 * 1024
+# Texte ueber dieser Laenge werden blockweise geprueft.
 BLOCK_BYTES = 1024 * 1024
-UEBERLAPP_ZEILEN = 3  # Wortfolgen (max. 4 Woerter) duerfen ueber Zeilenumbrueche gehen
+# Hoechstzahl gemerkter Wortfolgen in Pruefer; danach wird der Cache geleert.
+MAX_CACHE = 100_000
 SCHERE = " ------------------------ >8 ------------------------"  # nach dem Kommentarzeichen
 # Jede Datei gilt als Text, unabhaengig von der Endung; Binaerdateien erkennt
 # lies_datei an NUL-Bytes. Ausgenommen sind nur der Inhalt von .uid (enthaelt
@@ -398,12 +400,16 @@ class Pruefer:
                 ergebnis = hash_name(self.salt, wortfolge) in self.hashes
             else:
                 ergebnis = False
+            if len(self._cache) >= MAX_CACHE:
+                self._cache.clear()
             self._cache[wortfolge] = ergebnis
         return ergebnis
 
-    def pruefe_text(self, text):
-        """Liefert sortierte Liste (zeile, wortfolge) der Treffer."""
-        return sorted((z, w) for z, w in kandidaten(text) if self.ist_treffer(w))
+    def pruefe_text(self, text, uebertrag=None, erste=1):
+        """Liefert sortierte Liste (zeile, wortfolge) der Treffer. uebertrag und
+        erste wie bei iter_kandidaten."""
+        folgen = iter_kandidaten(text, uebertrag=uebertrag, erste=erste)
+        return sorted({(z, w) for z, w in folgen if self.ist_treffer(w)})
 
     def pruefe_pfad(self, relpfad):
         """Liefert (sortierte Woerter, Indizes der zu maskierenden Pfadteile).
@@ -433,27 +439,36 @@ def druckbar(pfad):
     return pfad.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
+def _lf_zeilen(text):
+    """Zeilen inklusive LF. str.splitlines trennt auch an FF, U+2028 usw., die
+    kandidaten nicht als Zeilenende zaehlt."""
+    anfang = 0
+    while anfang < len(text):
+        ende = text.find("\n", anfang) + 1 or len(text)
+        yield text[anfang:ende]
+        anfang = ende
+
+
 def pruefe_gross(pruefer, text_oder_zeilen):
-    """Wie Pruefer.pruefe_text, aber blockweise (~1 MB) mit Ueberlappung, damit
-    der Speicherbedarf bei sehr grossen Dateien begrenzt bleibt. Zeilennummern
-    bleiben absolut."""
+    """Wie Pruefer.pruefe_text, aber blockweise (~1 MB), damit der Speicherbedarf
+    bei grossen Dateien begrenzt bleibt. Wortfolgen duerfen ueber Blockgrenzen
+    gehen. Zeilennummern bleiben absolut."""
     if isinstance(text_oder_zeilen, str):
-        text_oder_zeilen = text_oder_zeilen.splitlines(keepends=True)
+        text_oder_zeilen = _lf_zeilen(text_oder_zeilen)
     treffer = set()
+    uebertrag = {}
     block, groesse, erste = [], 0, 1  # erste = Zeilennummer von block[0]
 
     def fertig():
-        for z, w in pruefer.pruefe_text("".join(block)):
-            treffer.add((z + erste - 1, w))
+        treffer.update(pruefer.pruefe_text("".join(block), uebertrag, erste))
 
     for zeile in text_oder_zeilen:
         block.append(zeile)
         groesse += len(zeile)
-        if groesse >= BLOCK_BYTES and len(block) > UEBERLAPP_ZEILEN:
+        if groesse >= BLOCK_BYTES:
             fertig()
-            behalten = block[-UEBERLAPP_ZEILEN:]
-            erste += len(block) - len(behalten)
-            block, groesse = behalten, sum(len(x) for x in behalten)
+            erste += len(block)
+            block, groesse = [], 0
     if block:
         fertig()
     return sorted(treffer)
@@ -590,7 +605,7 @@ def main(argv=None):
                 text = lies_datei(root, rel, args.staged)
             else:
                 text = None
-            if isinstance(text, str) and len(text) <= MAX_GANZ_BYTES:
+            if isinstance(text, str) and len(text) <= BLOCK_BYTES:
                 treffer = pruefer.pruefe_text(text)
             elif text is not None:
                 treffer = pruefe_gross(pruefer, text)

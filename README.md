@@ -157,8 +157,8 @@ oder Hash-Liste, fehlerhafter Hash-Zeile, `--root` ohne Verzeichnis oder nicht l
   trifft ein Eintrag `Joerg` nicht `Jörg`. Hash-Dateien aus älteren Versionen enthalten die
   Umschriften nicht: Wenn die Liste Umlaute oder ß enthält, die Datei mit `leak_hashes.py`
   neu erzeugen und das Repo-Secret `LEAK_HASHES` mit dem neuen Inhalt aktualisieren.
-- **Große Dateien:** über 5 MB wird blockweise (~1 MB, 3 Zeilen Überlappung) geprüft,
-  damit der Speicher begrenzt bleibt.
+- **Große Dateien:** über 1 MB wird blockweise (~1 MB, an Zeilenenden getrennt) geprüft,
+  damit der Speicher begrenzt bleibt; Namen über eine Blockgrenze werden gefunden.
 - **Pre-Commit:** `cp scripts/pre-commit .git/hooks/pre-commit`; Pfade über `LEAK_HASHES`
   und `LEAK_SALT` (Standard `~/.config/magira/`). Ohne die Dateien wird übersprungen.
 - **Commit-Nachrichten:** `cp scripts/commit-msg .git/hooks/commit-msg` installiert einen
